@@ -1,4 +1,6 @@
 # Canopy · Org Chart Lab
+ 
+[Open the interactive site](https://ozimos.github.io/canopy/) · [Architecture & Methodology](https://ozimos.github.io/canopy/#method) · [Cluster workflow](https://github.com/ozimos/canopy/actions/workflows/benchmark.yml)
 
 A small Clojure app for investigating one read pattern. A user opens an organization chart to depth two. What is the best way to fetch that slice from a Rama cluster? The app compares a PostgreSQL closure query with two access patterns on the same Rama PState.
 
@@ -43,3 +45,11 @@ The workload is read-only and intentionally uses a single organization, a single
 Start with [module.clj](src/chart/module.clj), [reads.clj](src/chart/reads.clj), [pg.clj](src/chart/pg.clj) and [bench.clj](src/chart/bench.clj).
 
 [MIT license](LICENSE) for this demo. Third-party software retains its own terms.
+
+## GitHub Pages and Actions
+
+Pages serves recorded data. The local server remains the way to switch live backends. Use the run selector to compare local and hosted results, and download the exact samples behind the dashboard. Hardware and load vary across hosted runners.
+
+To refresh the site on a fork, enable Actions and choose GitHub Actions as the Pages source in repository settings. Run **Cluster benchmark** manually on the default branch (`demo`). The workflow needs permission to push new JSON files under `runs/`. Each run starts a fresh PostgreSQL service and a real Rama cluster on an ephemeral Linux VM. Only a complete six-phase result with zero errors is recorded. **Publish Canopy** rebuilds on successful completion, on pushes to demo and on manual dispatch.
+
+To regenerate the chart after fixture changes, run `clojure -M:+default:dev scripts/export.clj`. Build with `python3 scripts/pages.py` and serve locally with `python3 -m http.server 8080 --bind 127.0.0.1 --directory target/pages`. The static site uses relative paths and only the synthetic display snapshot, run history and viewer assets.

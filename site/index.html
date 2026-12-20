@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canopy · Org chart lab</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script></head>
+<body>
+<header><div class="wrap">
+<a class="logo" href="#benchmarks"><svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor"><path d="M15 2v14H1A14 14 0 0115 2M17 2a14 14 0 0114 14H17M12 18h8v12h-8z"/></svg>Canopy</a>
+<nav><a href="#benchmarks">Benchmarks</a><a href="#chart">Org chart</a><a href="#method">Architecture &amp; Methodology</a></nav>
+<a class="github" href="https://github.com/ozimos/canopy">GitHub ↗</a>
+</div></header>
+<main class="wrap">
+<p id="error" role="alert"></p>
+<section id="benchmarks">
+<div class="eyebrow">Read performance / depth 2</div>
+<div class="line"><h1>Benchmark results</h1><select id="runs" aria-label="Recorded run"></select></div>
+<p>Three ways to fetch the same 21 people and 21 open roles. Explore recorded results from a real Rama cluster and PostgreSQL.</p>
+<div class="panel">
+<div class="line"><h2>Read latency</h2><div class="switch"><button id="serial" aria-pressed="true">Serial</button><button id="parallel" aria-pressed="false">4 clients</button></div></div>
+<div class="line"><span id="caption"></span><select id="metric" aria-label="Latency percentile"><option value="p50">Median · p50</option><option value="p95">Tail · p95</option><option value="p99">Tail · p99</option></select></div>
+<div id="bars"></div>
+<div class="line"><h2>Sample distribution</h2><small>One dot per read · linear scale</small></div>
+<div id="distribution"></div>
+<div class="scroll"><table><thead><tr><th>Reader</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Max ms</th><th>Reads/s</th><th>Errors</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<div class="line actions"><span id="source"></span><a id="download" download>Download JSON ↓</a></div>
+<p>Shared runner load can affect timings. Compare readers within one run. With only 40 or 50 reads, p99 is the slowest sample.</p>
+<a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">Run on GitHub Actions ↗</a> · Maintainers can start a run. Fork the repository to run your own.
+</section>
+<section id="chart" hidden>
+<div class="eyebrow">Synthetic fixture / 8,000 employees + 2,000 roles</div>
+<div class="line"><h1>Organization chart</h1><select id="depth" aria-label="Chart depth"><option value="0">Root only</option><option value="1">Depth 1</option><option selected value="2">Depth 2</option><option value="3">Depth 3</option><option value="4">Depth 4</option></select></div>
+<p>Explore the first five levels of the exported fixture. Select a manager to focus on their team. This preview reads static data.</p>
+<div class="line"><span id="detail"></span><button id="reset">Back to CEO</button></div>
+<div id="canvas"></div>
+</section>
+<section id="method" hidden>
+<div class="eyebrow">Experiment design</div>
+<h1>Architecture &amp; Methodology</h1>
+<p>What changes when the database limits a chart read to the requested depth? Canopy holds the display contract constant and varies how the client retrieves the data.</p>
+<div class="panel flow"><b>10,000 synthetic positions</b><div class="paths">
+<article><h3>PostgreSQL</h3>Indexed reporting closure<br>Five SQL queries</article>
+<article><h3>Rama bounded</h3>Level index<br>Requested pages only</article>
+<article><h3>Rama broad</h3>Same level index<br>All pages, client filter</article>
+</div><b>Shared chart assembly → payload equality check</b></div>
+<div class="copy">
+<h2>One fixture, three readers</h2>
+<p>The deterministic four-way tree has one CEO, 8,000 employees including the CEO, and 2,000 openings. Depth two includes 1 + 4 + 16 people. Managers include their open roles and outgoing report IDs even at the boundary, so the UI knows which branches can expand.</p>
+<h3>PostgreSQL</h3><p>A recursive query builds ancestor–descendant pairs at seed time. The read uses an index on organization, ancestor and depth. Five queries in one read-only transaction load visible people, their outgoing edges, openings, departments and totals. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/pg.clj">SQL reader ↗</a></p>
+<h3>Rama</h3><p>The seed groups up to 128 managers per page with their outgoing edges and roles. A depot partitions by organization. A stream topology writes pages into a subindexed PState keyed by level and page number. The bounded reader selects a sorted range through the requested depth. The broad reader fetches all pages and trims them locally. Both use the same index. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/module.clj">Topology ↗</a> · <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/reads.clj">Readers ↗</a></p>
+<h2>What the clock includes</h2>
+<p>Before timing, the driver checks counts and compares complete chart payloads at depths zero through four. Each timed call includes client access, deserialization and chart assembly. Setup, writes, HTTP, JSON encoding and browser rendering are outside the timer.</p>
+<p>Serial runs use ten warmups and 50 measured reads. Each of four concurrent clients warms up twice and performs ten measured reads after a shared start signal. Each phase runs PostgreSQL, bounded Rama, then broad Rama. Percentiles use nearest rank. Throughput divides successful reads by elapsed wall time. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/bench.clj">Timing code ↗</a></p>
+<h2>Reproduce a run</h2>
+<p>Open the <a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">cluster workflow</a> on your fork, enable Actions and select Run workflow on the demo branch. The Linux runner starts PostgreSQL 16 and Rama 1.10.0 with ZooKeeper, conductor, supervisor and a worker with four tasks, four threads and replication factor one. The workflow records validated JSON in Git. GitHub Pages serves snapshots only. For a local run, follow the <a href="https://github.com/ozimos/canopy#readme">setup guide</a>.</p>
+<h2>Limits and open questions</h2>
+<p>This is one unrestricted organization on one host. The experiment leaves out writes, reparenting, authorization, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
+<p>How much latency comes from serialization versus task queues? Could a different partition key or a query topology improve concurrency? What would that cost when a manager changes teams?</p>
+</div></section>
+</main><footer class="wrap">Canopy · Org chart lab · MIT</footer>
+</body></html>
