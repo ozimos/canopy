@@ -1,0 +1,85 @@
+const $ = id => document.getElementById(id)
+const engines = {pg:'PostgreSQL',bounded:'Rama · bounded',broad:'Rama · broad'}
+const palette = [['#d6eeff','#4a99d1'],['#f5deff','#b680cf'],['#ffead2','#e0a155'],['#d5efe8','#42a389']]
+const benchmark = () => location.hash === '#bench'
+let people, root, timer, request = 0
+async function api(path,options) {
+  const r = await fetch(path,options)
+  if(!r.ok) throw Error(await r.text())
+  return r.json()
+}
+function card(p){
+  const initials = p.name.split(' ').map(s=>s[0]).join('')
+  return `<button class="card" data-id="${p.id}" title="Focus on ${p.name}">
+    <span class="avatar">${initials}</span><span><b>${p.name}</b><small>${p.title}</small></span>
+    <span class="num">${p.children.length} ↓</span></button>`
+}
+function draw(){
+  let p = people.get(root)
+  const reports = p=>p.children.map(id=>people.get(id)).filter(Boolean)
+  const child = p => card(p)+(reports(p).length ? '<div class="reports">'+reports(p).map(child).join('')+'</div>' : '')
+  const branches = reports(p).map((item,i)=>`<div class="branch" style="--tint:${palette[i][0]};--line:${palette[i][1]}">${child(item)}</div>`).join('')
+  $('canvas').innerHTML = `<div class="tree"><div class="root">${card(p)}</div>${branches ? '<div class="branches">'+branches+'</div>' : ''}</div>`
+  $('detail').textContent = p.name+' · '+p.team+' · '+p.children.length+' reports · '+p.roles.length+' open role · '+p.id
+  $('reset').hidden = !p.level
+}
+$('canvas').onclick = e => {
+  const button=e.target.closest('[data-id]')
+  if(button){root=button.dataset.id;draw()}
+}
+$('reset').onclick = ()=>{root=people.keys().next().value;draw()}
+async function load(){
+  const id=++request
+  $('note').textContent='Reading chart…'
+  const data=await api('/chart/'+$('engine').value+'/'+$('depth').value)
+  if(id!==request || benchmark()) return
+  people=new Map(data.people.map(p=>[p.id,p]))
+  root=data.people[0].id
+  $('note').textContent=people.size+' people loaded · '+data.ms.toFixed(2)+' ms server read · Select a person to focus'
+  draw()
+}
+function table(rows){
+  const max=Math.max(...rows.map(r=>r.p50))
+  return `<table><thead><tr><th>Engine</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Max ms</th><th>Reads/s</th><th>Errors</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${engines[r.engine]}<i class="bar" style="background:${({pg:'#1a806d',bounded:'#438bc7',broad:'#ab79ca'})[r.engine]};width:${100*r.p50/max}%"></i></td>
+    ${['p50','p95','p99','max','ops'].map(k=>'<td>'+(r[k]?.toFixed(2)??'—')+'</td>').join('')}<td>${r.errors}</td></tr>`).join('')}</tbody></table>`
+}
+async function results(run=false){
+  clearTimeout(timer)
+  const r=await (run ? api('/run/'+$('depth').value,{method:'POST',headers:{'X-Chart-Lab':'1'}}) : api('/results'))
+  if(!benchmark()) return
+  $('results').replaceChildren()
+  $('action').disabled=$('depth').disabled=r.status==='running'
+  if(r.status==='running'){
+    $('note').textContent='Checking parity and timing all three readers…'
+    timer=setTimeout(()=>results().catch(fail),750)
+    return
+  }
+  if(r.status==='failed') throw Error(r.message)
+  $('note').textContent='Serial and four-client reads · Same fixture · Warmup excluded'
+  if(r.status==='complete'){
+    $('results').innerHTML=`<section class="panel"><div class="row"><b>Depth ${r.depth} · ${r.people} people · ${r.roles} open roles · Parity passed</b>
+    <a class="download" download="chart-results.json" href="/results">Download JSON ↓</a></div>
+    <p>${r.mode} · ${new Date(r.date).toLocaleString()} · Bars show median latency</p>
+    ${[1,4].map(n=>'<h2>'+(n===1?'Serial · 50 reads':'Four clients · 40 reads')+'</h2>'+table(r.results.filter(row=>row.clients===n))).join('')}</section>`
+  }
+  $('results').insertAdjacentHTML('beforeend','<div class="panel"><h2>What this measures</h2><p>PostgreSQL filters a reporting closure by depth. Rama bounded reads only the requested levels. Rama broad reads every level before filtering. Each returns the same people, report IDs and open roles. Times include backend access and chart assembly. Browser rendering and HTTP are excluded.</p><p>Start a run on a quiet host. The latest result stays available until the server stops.</p></div>')
+}
+function fail(e){$('error').textContent=e.message;$('note').textContent='';$('action').disabled=$('depth').disabled=false}
+function route(){
+  clearTimeout(timer)
+  const b=benchmark()
+  $('error').textContent=''
+  $('title').textContent=b?'Read benchmarks':'Organization chart'
+  $('action').textContent=b?'Run benchmark':'Refresh'
+  $('engine').hidden=$('chart').hidden=b
+  $('results').hidden=!b
+  $('action').disabled=$('depth').disabled=false
+  $('benchTab').classList.toggle('active',b)
+  $('chartTab').classList.toggle('active',!b)
+  ;(b?results():load()).catch(fail)
+}
+$('action').onclick=()=>{ $('error').textContent='';(benchmark()?results(true):load()).catch(fail) }
+$('engine').onchange=$('depth').onchange=route
+window.onhashchange=route
+route()

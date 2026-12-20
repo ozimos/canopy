@@ -1,0 +1,10 @@
+create table employees(org_id text default 'studio', employee_id text primary key, first_name text, last_name text, status text default 'active');
+create table employments(org_id text default 'studio', employee_id text primary key, unit_id text, job_title text, job_track text, job_level bigint, employee_type text, location text, base_salary bigint, currency text, status text default 'active');
+create table reporting_edges(org_id text default 'studio', manager_id text, reportee_id text, valid_to bigint, primary key(org_id,manager_id,reportee_id));
+create table reporting_closure(org_id text default 'studio', ancestor_id text, descendant_id text, depth bigint, valid_to bigint, primary key(org_id,ancestor_id,depth,descendant_id));
+create table org_reporting_roots(org_id text,employee_id text);
+insert into org_reporting_roots values ('studio','emp-00000');
+create table org_units(org_id text default 'studio',unit_id text,name text);
+create table headcount_requests(org_id text default 'studio', request_id text primary key, unit_id text, title text, status text, reporting_manager text, created_at bigint);
+create index on headcount_requests(org_id,reporting_manager);
+create table org_workforce_totals(org_id text,active_employee_count bigint,chart_headcount_count bigint);
