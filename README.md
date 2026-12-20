@@ -1,5 +1,5 @@
 # Canopy · Org Chart Lab
- 
+
 [Open the interactive site](https://ozimos.github.io/canopy/) · [Architecture & Methodology](https://ozimos.github.io/canopy/#method) · [Cluster workflow](https://github.com/ozimos/canopy/actions/workflows/benchmark.yml)
 
 A small Clojure app for investigating one read pattern. A user opens an organization chart to depth two. What is the best way to fetch that slice from a Rama cluster? The app compares a PostgreSQL closure query with two access patterns on the same Rama PState.

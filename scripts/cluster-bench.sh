@@ -2,9 +2,12 @@
 # For an isolated, disposable Actions runner only.
 set -euo pipefail
 : "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}"
-export RAMA_HOME="$RUNNER_TEMP/rama-1.10.0"
 curl -fsSL --retry 3 https://redplanetlabs.s3.us-west-2.amazonaws.com/rama/rama-1.10.0.zip -o "$RUNNER_TEMP/rama.zip"
-unzip -q "$RUNNER_TEMP/rama.zip" -d "$RUNNER_TEMP"
+unzip -q "$RUNNER_TEMP/rama.zip" -d "$RUNNER_TEMP/distribution"
+launcher=$(find "$RUNNER_TEMP/distribution" -type f -name rama -print -quit)
+test -f "$launcher"
+chmod +x "$launcher"
+export RAMA_HOME="$(dirname "$launcher")"
 mkdir -p "$RAMA_HOME/logs"
 cat >"$RAMA_HOME/rama.yaml" <<YAML
 conductor.host: "127.0.0.1"
@@ -25,7 +28,7 @@ wait_log() {
   exit 1
 }
 for service in devZookeeper conductor supervisor; do
-  (cd "$RAMA_HOME" && ./rama "$service") &
+  (cd "$RAMA_HOME" && exec ./rama "$service") &
 done
 wait_log 'Conductor started successfully'
 bash deploy.sh
