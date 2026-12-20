@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# For an isolated, disposable Actions runner only.
+set -euo pipefail
+: "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}"
+export RAMA_HOME="$RUNNER_TEMP/rama-1.10.0"
+curl -fsSL --retry 3 https://redplanetlabs.s3.us-west-2.amazonaws.com/rama/rama-1.10.0.zip -o "$RUNNER_TEMP/rama.zip"
+unzip -q "$RUNNER_TEMP/rama.zip" -d "$RUNNER_TEMP"
+mkdir -p "$RAMA_HOME/logs"
+cat >"$RAMA_HOME/rama.yaml" <<YAML
+conductor.host: "127.0.0.1"
+supervisor.host: "127.0.0.1"
+local.dir: "$RUNNER_TEMP/rama-data"
+zookeeper.servers: ["127.0.0.1"]
+conductor.child.opts: "-Xmx1024m -Xss16m -Djava.net.preferIPv4Stack=true"
+supervisor.child.opts: "-Xmx1024m -Djava.net.preferIPv4Stack=true"
+worker.child.opts: "-Xmx4096m -Xss32m -Djava.net.preferIPv4Stack=true"
+worker.max.direct.memory.size: "2g"
+YAML
+wait_log() {
+  for i in {1..120}; do
+    if grep -q "$1" "$RAMA_HOME/logs/conductor.log" 2>/dev/null; then return; fi
+    sleep 1
+  done
+  tail -n 25 "$RAMA_HOME"/logs/* || true
+  exit 1
+}
+for service in devZookeeper conductor supervisor; do
+  (cd "$RAMA_HOME" && ./rama "$service") &
+done
+wait_log 'Conductor started successfully'
+bash deploy.sh
+wait_log 'Launch of module chart.module/Chart complete'
+mkdir -p runs
+clojure -J-Xmx3g -M:+default:dev -m chart.main bench | tee "$RUNNER_TEMP/run.log"
+tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+  select((.results | length)==6 and all(.results[]; .errors==0 and (.samples|length)==(if .clients==1 then 50 else 40 end)))
+  | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID.json"
