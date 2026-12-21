@@ -31,7 +31,14 @@
 <section id="chart" hidden>
 <div class="eyebrow">Synthetic fixture / 8,000 employees + 2,000 roles</div>
 <div class="line"><h1>Organization chart</h1><select id="depth" aria-label="Chart depth"><option value="0">Root only</option><option value="1">Depth 1</option><option selected value="2">Depth 2</option><option value="3">Depth 3</option><option value="4">Depth 4</option></select></div>
-<p>Explore the first five levels of the exported fixture. Select a manager to focus on their team. This preview reads static data.</p>
+<p>Select a manager to focus their team. Everyone stays on the chart. Your grants determine which vacancies and annual USD amounts appear.</p>
+<div class="panel access">
+<div class="line"><label>View as <select id="viewer"></select></label><button id="restore">Restore grants</button></div>
+<div id="rules"></div>
+<small>Match department, track and level in each row. A vacancy needs both grants to show its budget. IC means individual contributor and M means management.</small>
+<p id="counts" aria-live="polite"></p>
+<small>Browser simulation with public synthetic data. Changes reset when you switch viewers. The local server enforces these rules before sending JSON.</small>
+</div>
 <div class="line"><span id="detail"></span><button id="reset">Back to CEO</button></div>
 <div id="canvas"></div>
 </section>
@@ -45,6 +52,10 @@
 <article><h3>Rama broad</h3>Same level index<br>All pages, client filter</article>
 </div><b>Shared chart assembly → payload equality check</b></div>
 <div class="copy">
+<h2>Baseline and runtime ABAC</h2>
+<p>The original benchmark grants unrestricted access. The second workload uses five synthetic viewers with attribute-based access control (ABAC). All employees remain visible. Opening visibility and pay are independent grants. Each matches the record’s department, job track and maximum grade. Chart depth and job grade are independent.</p>
+<p>The timed viewer is Mira from Engineering HR. At depth two she sees 21 people, three Engineering IC openings and compensation through level five. The application applies the same policy to each reader’s assembled data before returning JSON. It removes hidden roles, recomputes visible counts and omits unauthorized salaries. Raw data still crosses the database boundary. No per-viewer projections are maintained in this phase.</p>
+<p>Each workflow runs the baseline first. The two workloads differ in data shape and cache state. Compare readers within a workload. The <a href="#chart">interactive simulation</a> changes neither the recorded results nor server policies.</p>
 <h2>One fixture, three readers</h2>
 <p>The deterministic four-way tree has one CEO, 8,000 employees including the CEO, and 2,000 openings. Depth two includes 1 + 4 + 16 people. Managers include their open roles and outgoing report IDs even at the boundary, so the UI knows which branches can expand.</p>
 <h3>PostgreSQL</h3><p>A recursive query builds ancestor–descendant pairs at seed time. The read uses an index on organization, ancestor and depth. Five queries in one read-only transaction load visible people, their outgoing edges, openings, departments and totals. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/pg.clj">SQL reader ↗</a></p>
@@ -55,7 +66,7 @@
 <h2>Reproduce a run</h2>
 <p>Open the <a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">cluster workflow</a> on your fork, enable Actions and select Run workflow on the demo branch. The Linux runner starts PostgreSQL 16 and Rama 1.10.0 with ZooKeeper, conductor, supervisor and a worker with four tasks, four threads and replication factor one. The workflow records validated JSON in Git. GitHub Pages serves snapshots only. For a local run, follow the <a href="https://github.com/ozimos/canopy#readme">setup guide</a>.</p>
 <h2>Limits and open questions</h2>
-<p>This is one unrestricted organization on one host. The experiment leaves out writes, reparenting, authorization, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
+<p>This is one unrestricted organization on one host. The experiment leaves out writes, reparenting, authentication, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
 <p>How much latency comes from serialization versus task queues? Could a different partition key or a query topology improve concurrency? What would that cost when a manager changes teams?</p>
 </div></section>
 </main><footer class="wrap">Canopy · Org chart lab · MIT</footer>

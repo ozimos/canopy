@@ -39,18 +39,83 @@ async function selectRun(){
   $('download').href=path
   render()
 }
+const actions = {open:'Open headcounts',pay:'Compensation'}
+let grants = []
+function editPolicy(){
+  const user=chart.users.find(u=>u.id===$('viewer').value)
+  grants=structuredClone(user.grants)
+  $('rules').replaceChildren()
+  for(const [action,label] of Object.entries(actions)){
+    let rule=grants.find(g=>g.action===action)
+    const enabled=!!rule
+    if(!rule){
+      rule={action,team:'*',track:'*',maxLevel:8}
+      grants.push(rule)
+    }
+    rule.enabled=enabled
+    const row=document.createElement('div')
+    row.className='rule'
+    row.innerHTML='<label><input type="checkbox"> '+label+'</label>'
+    const toggle=row.querySelector('input')
+    toggle.checked=enabled
+    for(const [field,values] of Object.entries({
+      team:['*',...chart.teams],track:['*','IC','M'],maxLevel:[1,2,3,4,5,6,7,8]
+    })){
+      const select=document.createElement('select')
+      select.setAttribute('aria-label',label+' '+field)
+      for(const value of values){
+        const text=field==='maxLevel'?'Through level '+value:
+          field==='team'?(value==='*'?'All departments':value):
+          ({'*':'All tracks',IC:'Individual contributor',M:'Management'})[value]
+        select.add(new Option(text,value,false,rule[field]===value))
+      }
+      select.disabled=!enabled
+      select.onchange=()=>{
+        rule[field]=field==='maxLevel'?Number(select.value):select.value
+        draw()
+      }
+      row.append(select)
+    }
+    toggle.onchange=()=>{
+      rule.enabled=toggle.checked
+      for(const select of row.querySelectorAll('select')) select.disabled=!rule.enabled
+      draw()
+    }
+    $('rules').append(row)
+  }
+  draw()
+}
+function allows(action,row){
+  return grants.some(g=>g.enabled && g.action===action &&
+    (g.team==='*'||g.team===row.team) && (g.track==='*'||g.track===row.track) &&
+    row.grade>=1 && row.grade<=g.maxLevel)
+}
+function describe(row){
+  const pay=allows('pay',row)?'<strong class="pay">$'+row.salary.toLocaleString('en-US')+'</strong>':''
+  return '<small>'+row.team+' · '+row.track+row.grade+'</small>'+pay
+}
 function draw(){
   if(!chart) return
   const depth=Number($('depth').value)
   const people=new Map(chart.people.filter(p=>p.level<=depth).map(p=>[p.id,p]))
   const root=people.get(focusId)||chart.people[0]
   const reports=p=>p.children.map(id=>people.get(id)).filter(Boolean)
-  const card=p=>`<button data-id="${p.id}" class="person ${p===root?'lead':''}"><b>${p.name.split(' ').map(n=>n[0]).join('')}</b><span>${p.name}<small>${p.title}</small></span></button>`
+  let employees=0, openings=0, amounts=0
+  const card=p=>{
+    const roles=p.roles.filter(r=>allows('open',r))
+    employees++
+    openings+=roles.length
+    amounts+=[p,...roles].filter(r=>allows('pay',r)).length
+    return `<div class="${p===root?'top':''}"><button data-id="${p.id}" class="person ${p===root?'lead':''}">
+      <b>${p.name.split(' ').map(n=>n[0]).join('')}</b><span>${p.name}<small>${p.title}</small>${describe(p)}</span></button>
+      ${roles.map(r=>`<div class="opening" data-role="${r.request_id}">Open · ${r.request_id}${describe(r)}</div>`).join('')}</div>`
+  }
   const branch=p=>card(p)+(reports(p).length?'<div class="nested">'+reports(p).map(branch).join('')+'</div>':'')
   const children=reports(root).map((p,i)=>`<div class="branch" style="--tint:${['#dceaff','#efdefa','#ffebca','#c8eed3'][i]}">${branch(p)}</div>`).join('')
   $('canvas').innerHTML=card(root)+(children?'<div class="branches">'+children+'</div>':'')
+  $('counts').textContent=employees+' employees · '+openings+' visible openings · '+amounts+' visible pay amounts'
   $('reset').hidden=!root.level
-  $('detail').textContent=root.name+' · '+root.id+' · '+root.children.length+' direct reports · '+root.roles.length+' open role'+(depth===root.level?' · Depth limit reached':'')
+  $('detail').textContent=root.name+' · '+root.id+' · '+root.children.length+' direct reports · '+root.roles.filter(r=>allows("open",r)).length+' visible openings'+(depth===root.level?' · Depth limit reached':'')
 }
 function route(){
   const active=['chart','method'].includes(location.hash.slice(1))?location.hash.slice(1):'benchmarks'
@@ -75,7 +140,13 @@ $('canvas').onclick=e=>{
 }
 window.onhashchange=route
 route()
-get('chart.json').then(data=>{chart=data;draw()}).catch(fail)
+get('chart.json').then(data=>{
+  chart=data
+  for(const u of chart.users) $('viewer').add(new Option(u.name,u.id))
+  $('viewer').value='partner'
+  $('viewer').onchange=$('restore').onclick=editPolicy
+  editPolicy()
+}).catch(fail)
 get('index.json').then(index=>{
   for(const item of index){
     const label=(item.viewer?'ABAC':'Baseline')+' · '+(item.id?'Actions':'Local')+' · '+new Date(item.date).toLocaleString()
