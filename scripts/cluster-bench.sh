@@ -36,13 +36,15 @@ wait_log 'Launch of module chart.module/Chart complete'
 mkdir -p runs
 clojure -M:+default:dev scripts/test-access.clj
 clojure -M:+default:dev scripts/test-rollup.clj
-commands=(bench bench-access bench-finance bench-mixed)
+commands=(bench bench-access bench-finance bench-strict)
 if [[ "${WORKLOAD:-all}" == mixed ]]; then commands=(bench-mixed); fi
+if [[ "${WORKLOAD:-all}" == strict ]]; then commands=(bench-strict); fi
 for cmd in "${commands[@]}"; do
-  if [[ "$cmd" == bench-mixed ]]; then
+  if [[ "$cmd" == bench-mixed || "$cmd" == bench-strict ]]; then
     clojure -J-Xmx3g -M:+default:dev -m chart.main "$cmd" | tee "$RUNNER_TEMP/run.log"
-    tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
-      select(.workload=="mixed" and (.results|length)==12) | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID-$cmd.json"
+    tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg cmd "$cmd" --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+      select(if $cmd=="bench-strict" then .workload=="paired" and (.results|length)==24
+             else .workload=="mixed" and (.results|length)==12 end) | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID-$cmd.json"
     continue
   fi
   phases=6

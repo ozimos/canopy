@@ -5,7 +5,7 @@ on:
       workload:
         description: Benchmark set
         type: choice
-        options: [all, mixed]
+        options: [all, mixed, strict]
         default: all
 permissions:
   contents: write

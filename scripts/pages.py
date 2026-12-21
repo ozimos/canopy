@@ -14,10 +14,13 @@ mixed = []
 def validate_mixed(run):
     assert run['depth'] == 2 and len(run['events']) == 100
     assert len({event['id'] for event in run['events']}) == 100
-    expected = {(engine, pct) for engine in ('pg-live', 'pg-view', 'rama-live', 'rama-view')
+    paired = run['workload'] == 'paired'
+    contracts = ('original', 'strict') if paired else ('original',)
+    expected = {(engine, pct, contract) for contract in contracts for engine in ('pg-live', 'pg-view', 'rama-live', 'rama-view')
                 for pct in (5, 20, 50)}
     for row in run['results']:
-        expected.remove((row['engine'], row['writePercent']))
+        contract = row['contract'] if paired else row.get('contract', 'original')
+        expected.remove((row['engine'], row['writePercent'], contract))
         writes = row['writePercent'] * 2
         assert row['clients'] == 4 and row['violations'] == 0
         assert row['grants'] == row['revocations'] == 5
@@ -26,6 +29,13 @@ def validate_mixed(run):
         assert len(trace) == 200 - writes
         assert all(0 <= t['required'] <= writes and 0 <= t['version'] <= writes for t in trace)
         assert row['stale'] == sum(t['version'] < t['required'] for t in trace)
+        if paired:
+            assert len(row['probes']) == 10
+            for burst, probe in enumerate(row['probes'], start=1):
+                assert probe['required'] == probe['version'] == burst * (writes // 10)
+                assert probe['attempts'] >= 1
+                if contract == 'strict':
+                    assert probe['attempts'] == 1 and row['stale'] == 0
         assert row['restricted'] == sum(t['viewer'] == 'staff' for t in trace)
         assert 0 < row['restricted'] < len(trace)
         for k, n in [('read', 200-writes), ('ack', writes), ('visible', 10), ('catchup', 10)]:
@@ -38,10 +48,10 @@ def validate_mixed(run):
 index = []
 for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.json')]:
     run = json.loads(path.read_text())
-    if run.get('workload') == 'mixed':
+    if run.get('workload') in ('mixed', 'paired'):
         validate_mixed(run)
         shutil.copyfile(path, out / 'runs' / path.name)
-        mixed.append({'file': path.name, 'date': run['date'], 'id': run['run']})
+        mixed.append({'paired': run['workload'] == 'paired', 'file': path.name, 'date': run['date'], 'id': run['run']})
         continue
     finance = run.get('workload') == 'finance'
     readers = ('pg-live', 'pg-view', 'rama-live', 'rama-view') if finance else ('pg', 'bounded', 'broad')
