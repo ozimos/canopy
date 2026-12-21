@@ -86,3 +86,8 @@ footer{border-top:1px solid var(--stroke);padding:20px 0}
 #totals div:last-child small{color:#daf4e2}
 .subcost{margin-top:7px;padding-top:6px;border-top:1px solid #89aba56b}
 @media(max-width:500px){#totals{grid-template-columns:repeat(2,1fr)}#totals strong{font-size:15px}#totals div{padding:9px}#totals div:last-child{grid-column:1/-1}}
+#effect:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px;margin:20px 0}
+#effect div{display:grid;gap:4px;padding:14px 18px;border-radius:12px;background:#edf5f1}
+#effect div+div{background:#eef1fc}
+#effect strong{font-size:23px;letter-spacing:-.5px}
+#effect span{font-size:14px;font-variant-numeric:tabular-nums}

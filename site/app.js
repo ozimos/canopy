@@ -17,6 +17,22 @@ function render(){
   $('workload').textContent=(run.workload==='finance'?'Subtree financials · Engineering HR':run.viewer?'Runtime ABAC · Engineering HR':'Unrestricted baseline')+' · '+run.people+' people · '+run.roles+' visible openings · PostgreSQL and a real Rama cluster'
   const rows = run.results.filter(r=>r.clients===clients)
   const metric = $('metric').value
+  const effect=$('effect')
+  effect.hidden=run.workload!=='finance'
+  effect.replaceChildren()
+  if(!effect.hidden){
+    const latency=engine=>rows.find(r=>r.engine===engine)[metric]
+    for(const [key,label] of [['pg','PostgreSQL'],['rama','Rama']]){
+      const before=latency(key+'-live'), after=latency(key+'-view')
+      const delta=before ? 100*(after-before)/before : null
+      const change=delta===null?'':Math.abs(delta)<0.05?'unchanged':
+        Math.abs(delta).toFixed(1)+'% '+(delta<0?'lower':'higher')
+      const box=document.createElement('div')
+      box.innerHTML=`<small>${label} · ${metric} with projection</small>
+        <strong>${change}</strong><span>${fmt(before)} ms → ${fmt(after)} ms</span>`
+      effect.append(box)
+    }
+  }
   const largest = Math.max(...rows.map(r=>r[metric]))
   const end = Math.ceil(Math.max(...rows.map(r=>r.max)))
   $('serial').setAttribute('aria-pressed',clients===1)
@@ -183,5 +199,7 @@ get('index.json').then(index=>{
     const label=(item.finance?'Financials':item.viewer?'ABAC':'Baseline')+' · '+(item.id?'Actions':'Local')+' · '+new Date(item.date).toLocaleString()
     $('runs').add(new Option(label,item.file))
   }
+  const requested=new URLSearchParams(location.search).get('run')
+  if(index.some(item=>item.file===requested)) $('runs').value=requested
   return selectRun()
 }).catch(fail)

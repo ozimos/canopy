@@ -20,6 +20,7 @@
 <div class="line"><h2>Read latency</h2><div class="switch"><button id="serial" aria-pressed="true">Serial</button><button id="parallel" aria-pressed="false">4 clients</button></div></div>
 <div class="line"><span id="caption"></span><select id="metric" aria-label="Latency percentile"><option value="p50">Median · p50</option><option value="p95">Tail · p95</option><option value="p99">Tail · p99</option></select></div>
 <div id="bars"></div>
+<div id="effect" aria-live="polite" hidden></div>
 <div class="line"><h2>Sample distribution</h2><small>One dot per read · linear scale</small></div>
 <div id="distribution"></div>
 <div class="scroll"><table><thead><tr><th>Reader</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>Max ms</th><th>Reads/s</th><th>Errors</th></tr></thead><tbody id="rows"></tbody></table></div>

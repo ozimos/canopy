@@ -59,11 +59,11 @@ export RAMA_HOST=127.0.0.1
 clojure -M:+default:dev -m chart.main
 ```
 
-Open http://127.0.0.1:8088 or set PORT before starting. Choose a backend and depth. Click a person to focus their subtree. Under **Benchmarks**, choose the depth, run all six phases and download the raw samples as JSON. The latest run stays in memory until shutdown. Ctrl-C closes the client and drops its generated SQL schema. Cluster data persists with a unique key per launch. Retire your dedicated cluster when finished.
+Open http://127.0.0.1:8088 or set PORT before starting. Choose a backend and depth. Click a person to focus their subtree. Under **Benchmarks**, choose the viewer and depth, run all eight financial phases and download the raw samples as JSON. The latest run stays in memory until shutdown. Ctrl-C closes the client and drops its generated SQL schema. Cluster data persists with a unique key per launch. Retire your dedicated cluster when finished.
 
 For headless checks, append `verify` to the command for a parity check or `bench` for the depth-two benchmark. The last stdout line of a successful benchmark is JSON. See [example.json](example.json) for a measured run.
 
-## What is being timed?
+## Original benchmark methodology
 
 The deterministic fixture has 8,000 employees in a four-way tree plus 2,000 approved openings. Each visible manager includes direct report IDs even across the depth boundary. At depth two the response has 21 employees and 21 openings. At startup we check the counts and compare the full display payload across all readers at depths zero through four. We repeat parity at the chosen depth before timing.
 
@@ -73,7 +73,7 @@ The deterministic fixture has 8,000 employees in a four-way tree plus 2,000 appr
 
 Both clients assemble the same display structure. Serial runs warm up ten times and measure 50 reads. Four clients warm up twice each, start together and measure ten reads each. Order is SQL, bounded, broad within each phase. Times include client calls, deserialization and assembly, excluding fixture creation, HTTP and rendering. Throughput counts successful reads per wall second. Percentiles use nearest rank, so p99 equals the maximum for these small samples. Report errors separately. Repeat on a quiet machine before drawing conclusions.
 
-Both workloads are read-only and use a single root and organization. In Phase 1 the application applies [one runtime policy](src/chart/access.clj) after each backend returns its data, inside the timer. It tests authorization and response assembly. It does not measure incremental projections, revocation latency or database-side authorization. The baseline runs first and uses a smaller record shape. Compare readers within each workload, since subtracting latencies across workloads cannot isolate policy cost. Both the cluster and database in the example were local.
+The baseline and Phase 1 workloads are read-only and use a single root and organization. In Phase 1 the application applies [one runtime policy](src/chart/access.clj) after each backend returns its data, inside the timer. It tests authorization and response assembly. It does not measure incremental projections, revocation latency or database-side authorization. The baseline runs first and uses a smaller record shape. Compare readers within each workload, since subtracting latencies across workloads cannot isolate policy cost. Both the cluster and database in the example were local.
 
 ## Questions for a Rama reviewer
 
