@@ -91,3 +91,12 @@ footer{border-top:1px solid var(--stroke);padding:20px 0}
 #effect div+div{background:#eef1fc}
 #effect strong{font-size:23px;letter-spacing:-.5px}
 #effect span{font-size:14px;font-variant-numeric:tabular-nums}
+
+#mixedBars,#versions{margin:22px 0}
+#versions>div{display:grid;grid-template-columns:145px 1fr;gap:10px;margin:12px 0;font-size:14px}
+#versions span{display:flex;gap:3px}
+#versions i{background:#0b8066;border-radius:3px;flex:1;height:20px}
+#versions .late{background:#d18a21}
+#burst{accent-color:var(--green);vertical-align:middle}
+#events{overflow-wrap:anywhere}
+@media(max-width:640px){#versions>div{grid-template-columns:1fr;gap:3px}#mixed .switch button{padding:8px}}

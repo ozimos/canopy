@@ -165,7 +165,7 @@ function draw(){
   $('detail').textContent=root.name+' · '+root.id+' · '+root.children.length+' direct reports · '+root.roles.filter(r=>allows("open",r)).length+' visible openings'+(depth===root.level?' · Depth limit reached':'')
 }
 function route(){
-  const active=['chart','method'].includes(location.hash.slice(1))?location.hash.slice(1):'benchmarks'
+  const active=['mixed','chart','method'].includes(location.hash.slice(1))?location.hash.slice(1):'benchmarks'
   for(const tab of document.querySelectorAll('nav a')){
     const id=tab.hash.slice(1)
     $(id).hidden=active!==id
@@ -202,4 +202,58 @@ get('index.json').then(index=>{
   const requested=new URLSearchParams(location.search).get('run')
   if(index.some(item=>item.file===requested)) $('runs').value=requested
   return selectRun()
+}).catch(fail)
+
+let mixedRun, writePct=20
+const descriptions={
+  read:'From the start of the chart read through the final permission check. Response verification and HTTP are outside the timer.',
+  ack:'One source update. The acknowledgement guarantees differ by backend.',
+  visible:'From the first write until a probe sees the full burst in the financial data. Includes the confirming read.',
+  catchup:'From the final acknowledgement until the confirming probe finishes. This includes the read itself, even when already current.'
+}
+function drawMixed(){
+  if(!mixedRun)return
+  const rows=mixedRun.results.filter(r=>r.writePercent===writePct)
+  const metric=$('which').value, rank=$('rank').value
+  const max=Math.max(...rows.map(r=>r[metric][rank]))
+  const writes=writePct/5, reads=20-writes, round=Number($('burst').value)-1
+  for(const button of $('mix').children)button.setAttribute('aria-pressed',+button.dataset.pct===writePct)
+  $('mixText').textContent=reads*10+' chart reads and '+writes*10+' data writes per path. Each burst also changes access once.'
+  $('mixedBars').innerHTML=rows.map(r=>{
+    const v=r[metric][rank]
+    return `<div class="sample" style="--color:${colors[r.engine]}">${engines[r.engine]}<div class="track"><i style="width:${100*v/max}%"></i></div><strong>${fmt(v)} ms</strong></div>`
+  }).join('')
+  $('explain').textContent=descriptions[metric]+' '+rows[0][metric].samples.length+' samples per path. Table times use '+rank+'.'
+  $('mixedTable').innerHTML=rows.map(r=>`<tr><td>${engines[r.engine]}</td>${['read','ack','visible'].map(k=>'<td>'+fmt(r[k][rank])+'</td>').join('')}<td>${fmt(r.ops)}</td><td>${r.stale} / ${reads*10}</td><td>${r.violations}</td></tr>`).join('')
+  $('number').textContent=round+1
+  const changes=mixedRun.events.slice(round*writes,(round+1)*writes)
+  $('events').textContent=(round%2?'Engineering HR access granted':'Engineering HR access revoked')+' · '+changes.map(e=>e.kind+' '+e.id).join(' · ')
+  $('versions').innerHTML=rows.map(r=>{
+    const blocks=r.trace.slice(round*reads,(round+1)*reads).map(t=>{
+      const label=`${t.viewer} · required v${t.required} · returned v${t.version}`
+      return `<i class="${t.version<t.required?'late':''}" tabindex="0" title="${label}" aria-label="${label}"></i>`
+    }).join('')
+    return `<div><b>${engines[r.engine]}</b><span>${blocks}</span></div>`
+  }).join('')
+  $('checks').textContent=rows.reduce((n,r)=>n+r.violations,0)+' response mismatches across '+reads*40+' reads. Each path also passed a forced in-flight revocation check.'
+}
+async function loadMixed(){
+  const path='runs/'+$('mixedRun').value
+  const data=await get(path)
+  if(path!=='runs/'+$('mixedRun').value)return
+  mixedRun=data
+  $('mixedJSON').href=path
+  $('mixedLink').href=repo+'/actions/runs/'+data.run
+  $('mixedLink').textContent='Actions run #'+data.run
+  $('pending').hidden=true
+  $('mixedBody').hidden=false
+  drawMixed()
+}
+$('mix').onclick=e=>{if(e.target.dataset.pct){writePct=+e.target.dataset.pct;drawMixed()}}
+$('which').onchange=$('rank').onchange=$('burst').oninput=drawMixed
+$('mixedRun').onchange=()=>loadMixed().catch(fail)
+get('mixed.json').then(index=>{
+  if(!index.length){$('pending').textContent='Waiting for the first validated run.';return}
+  for(const item of index)$('mixedRun').add(new Option(new Date(item.date).toLocaleString(),item.file))
+  return loadMixed()
 }).catch(fail)

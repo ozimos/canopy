@@ -7,7 +7,7 @@
 <body>
 <header><div class="wrap">
 <a class="logo" href="#benchmarks"><svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor"><path d="M15 2v14H1A14 14 0 0115 2M17 2a14 14 0 0114 14H17M12 18h8v12h-8z"/></svg>Canopy</a>
-<nav><a href="#benchmarks">Benchmarks</a><a href="#chart">Org chart</a><a href="#method">Architecture &amp; Methodology</a></nav>
+<nav><a href="#benchmarks">Benchmarks</a><a href="#mixed">Mixed workloads</a><a href="#chart">Org chart</a><a href="#method">Architecture &amp; Methodology</a></nav>
 <a class="github" href="https://github.com/ozimos/canopy">GitHub ↗</a>
 </div></header>
 <main class="wrap">
@@ -28,6 +28,35 @@
 <div class="line actions"><span id="source"></span><a id="download" download>Download JSON ↓</a></div>
 <p>Shared runner load can affect timings. Compare readers within one run. With only 40 or 50 reads, p99 is the slowest sample.</p>
 <a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">Run on GitHub Actions ↗</a> · Maintainers can start a run. Fork the repository to run your own.
+</section>
+<section id="mixed" hidden>
+<div class="eyebrow">Phase 3 / Four readers and one writer</div>
+<div class="line"><h1>Mixed workloads</h1><select id="mixedRun" aria-label="Mixed run"></select></div>
+<p>How quickly can someone read a chart while another user changes salaries, departments, vacancy budgets and access? Each path replays ten bursts on a real cluster.</p>
+<p id="pending">Loading recorded results…</p>
+<div id="mixedBody" hidden>
+<div class="panel">
+<div class="line"><h2>Read and write mix</h2>
+<div class="switch" id="mix"><button data-pct="5">95 / 5</button><button data-pct="20">80 / 20</button><button data-pct="50">50 / 50</button></div></div>
+<p id="mixText"></p>
+<div class="line">
+<select id="which" aria-label="Measurement"><option value="read">Chart read</option><option value="ack">Write acknowledgement</option><option value="visible">Burst to visible</option><option value="catchup">After last acknowledgement</option></select>
+<select id="rank" aria-label="Percentile"><option value="p50">Median · p50</option><option value="p95">Tail · p95</option><option value="p99">Tail · p99</option></select>
+</div>
+<div id="mixedBars"></div>
+<p id="explain"></p>
+<div class="scroll"><table><thead><tr><th>Reader</th><th>Reads · ms</th><th>Writes · ms</th><th>Burst · ms</th><th>Ops/s</th><th>Stale reads</th><th>Violations</th></tr></thead><tbody id="mixedTable"></tbody></table></div>
+<p>PostgreSQL acknowledges a commit before the worker has necessarily updated the projection. Rama waits for stream processing. Compare burst visibility alongside acknowledgement latency.</p>
+</div>
+<div class="panel">
+<div class="line"><h2>Read freshness</h2><label>Burst <input type="range" id="burst" min="1" max="10" value="1"> <output id="number"></output></label></div>
+<p id="events"></p>
+<div id="versions"></div>
+<small>Each block represents a read, grouped by client. Green means current at request start. Amber means the financial data was behind an acknowledged write. Hover or focus a block for its version. A stale version may have the same visible totals.</small>
+<p id="checks"></p>
+</div>
+<div class="line"><a id="mixedLink"></a><a id="mixedJSON" download>Download JSON ↓</a><a href="#method">How it works ↗</a></div>
+</div>
 </section>
 <section id="chart" hidden>
 <div class="eyebrow">Synthetic fixture / 8,000 employees + 2,000 roles</div>
@@ -60,6 +89,11 @@
 <article><h3>Rama broad</h3>Same level index<br>All pages, client filter</article>
 </div><b>Shared chart assembly → payload equality check</b></div>
 <div class="copy">
+<h2>Phase 3 · Concurrent reads and writes</h2>
+<p><a href="#mixed">Mixed workloads</a> compares all four financial readers under three read/write mixes. Each path gets five warmups and ten synchronized bursts. Four readers share 19, 16 or 10 chart requests while a single writer applies 1, 4 or 10 changes. Each burst waits for its readers and a successful visibility probe. The ratios describe operation counts. This is a burst test with a recovery point between bursts.</p>
+<p>Raises, employee transfers, budget increases and vacancy transfers change summaries below chart depth two. The reporting tree stays fixed. Both runtime and projected paths maintain projections. A PostgreSQL transaction commits the source and queue together, then wakes a worker. Rama replaces a financial page and acknowledges stream processing. A probe reads the chart and financial groups after the last acknowledgement and retries after 2 ms until current. The reported times include that read.</p>
+<p>The harness alternates between Engineering HR and staff access. It checks the policy version before releasing each response and repeats authorization if it changed. A separate test forces a revocation during assembly. This models a shared in-process policy, without testing distributed revocation.</p>
+<p>Every financial snapshot must match an exact prefix of the event sequence. Every response must match the authorized chart for that version. A read can pass both checks and still lag a committed change. We count this separately as stale. Throughput counts only the 200 data operations per path and includes time spent validating and probing. See the <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/mixed.clj">driver</a> and <a href="https://github.com/ozimos/canopy#phase-3--concurrent-reads-and-writes">measurement notes</a>.</p>
 <h2>Phase 2 · Subtree financials</h2>
 <p>A depth-two request draws 21 employees. Its CEO summary still includes 8,000 employees and evaluates all 2,000 vacancies. Each displayed employee gets a summary including themselves and every descendant. The breakdown groups job tracks and grades. Visible cost adds authorized payroll to authorized vacancy budgets.</p>
 <div class="paths">
@@ -76,12 +110,12 @@
 <h3>PostgreSQL</h3><p>A recursive query builds ancestor–descendant pairs at seed time. The read uses an index on organization, ancestor and depth. Five queries in one read-only transaction load visible people, their outgoing edges, openings, departments and totals. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/pg.clj">SQL reader ↗</a></p>
 <h3>Rama</h3><p>The seed groups up to 128 managers per page with their outgoing edges and roles. A depot partitions by organization. A stream topology writes pages into a subindexed PState keyed by level and page number. The bounded reader selects a sorted range through the requested depth. The broad reader fetches all pages and trims them locally. Both use the same index. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/module.clj">Topology ↗</a> · <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/reads.clj">Readers ↗</a></p>
 <h2>What the clock includes</h2>
-<p>Before timing, the driver checks counts and compares complete chart payloads at depths zero through four. Each timed call includes client access, deserialization and chart assembly. Setup, writes, HTTP, JSON encoding and browser rendering are outside the timer.</p>
+<p>For the read-only workloads, the driver checks counts and compares complete chart payloads at depths zero through four. Each timed call includes client access, deserialization and chart assembly. Setup, writes, HTTP, JSON encoding and browser rendering are outside the timer.</p>
 <p>Serial runs use ten warmups and 50 measured reads. Each of four concurrent clients warms up twice and performs ten measured reads after a shared start signal. The two earlier workloads run PostgreSQL, bounded Rama, then broad Rama. Percentiles use nearest rank. Throughput divides successful reads by elapsed wall time. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/bench.clj">Timing code ↗</a></p>
 <h2>Reproduce a run</h2>
 <p>Open the <a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">cluster workflow</a> on your fork, enable Actions and select Run workflow on the demo branch. The Linux runner starts PostgreSQL 16 and Rama 1.10.0 with ZooKeeper, conductor, supervisor and a worker with four tasks, four threads and replication factor one. The workflow records validated JSON in Git. GitHub Pages serves snapshots only. For a local run, follow the <a href="https://github.com/ozimos/canopy#readme">setup guide</a>.</p>
 <h2>Limits and open questions</h2>
-<p>This is one synthetic organization on one host. The experiment leaves out writes, reparenting, authentication, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
+<p>This is one synthetic organization on one host. The experiment leaves out reparenting, authentication, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
 <p>How much latency comes from serialization versus task queues? Could a different partition key or a combined chart and summary query improve concurrency? What would that cost when a manager changes teams?</p>
 </div></section>
 </main><footer class="wrap">Canopy · Org chart lab · MIT</footer>

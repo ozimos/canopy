@@ -4,6 +4,26 @@
 
 A small Clojure app for investigating one read pattern. A user opens an organization chart to depth two. What is the best way to fetch that slice from a Rama cluster? The app compares a PostgreSQL closure query with two access patterns on the same Rama PState.
 
+## Phase 3 · Concurrent reads and writes
+
+[Explore mixed workloads](https://ozimos.github.io/canopy/#mixed). With the Phase 2 module running, use `clojure -M:+default:dev -m chart.main bench-mixed` or select **mixed** in the cluster workflow. The default **all** includes prior workloads. Run on a dedicated disposable database and cluster. The CLI restores changes between profiles. The web server does not expose a mutation endpoint.
+
+Each of the four financial readers runs three mixes independently, in fixed order. Each profile starts with five warmups, then ten synchronized bursts. Four reader clients and one sequential writer start together. A burst ends after all readers finish and a separate probe sees the final financial version. Every profile uses 200 measured operations.
+
+| Reads / writes | Reads per burst | Writes per burst |
+| --- | ---: | ---: |
+| 95 / 5 | 19 | 1 |
+| 80 / 20 | 16 | 4 |
+| 50 / 50 | 10 | 10 |
+
+The [driver](src/chart/mixed.clj) replays a deterministic sequence of pay raises, employee department transfers, vacancy budget increases and vacancy department changes. Transfers move records into Engineering. These changes occur below the displayed depth and affect subtree summaries. Direct reporting edges stay fixed. Each round toggles a synthetic viewer between Engineering HR and no grants, outside the data operation count. The first round revokes access. A separate deterministic check pauses a response after assembly, revokes access and requires it to be rebuilt before release.
+
+- Both runtime and projected reads run with maintenance enabled. PostgreSQL commits the source update and signed outbox rows together, then signals a single asynchronous worker. Rama sends a replacement financial page and waits for stream acknowledgement. The page update and SQL update have different sizes and completion guarantees.
+- Read latency includes chart and group retrieval, policy evaluation and the final policy version check. A stale read has a financial version below the acknowledged watermark captured at read start. It may still have identical visible output. The driver verifies the entire dimension map against a known event prefix and compares the response with that version's authorized chart. Violations fail the run. A stale but internally consistent version counts separately.
+- Burst visibility starts at the first write. Catch-up starts at the final acknowledgement. Both stop after a chart and financial probe sees the final version. Probes retry after 2 ms. These are upper bounds including probe time, with ten observations per path. They do not measure per-event lag for intermediate changes.
+- Throughput divides 200 by summed burst duration in seconds. It includes probe and verification overhead, excludes warmup and restoration, and does not count probes or policy changes as data operations. The raw trace groups reads by client within each burst.
+- Policy changes use a versioned in-process gate. This tests the harness response boundary, not distributed policy propagation. There is no sustained overload, arbitrary reparenting, network partition or authorization service in this experiment. Do not infer a production freshness guarantee from one run.
+
 ## Phase 2 · Incremental subtree financials
 
 [Try the chart](https://ozimos.github.io/canopy/#chart). Choose Engineering HR and focus a manager. The summary includes the manager and all descendants regardless of display depth. Each visible card has employee count, authorized vacancies and visible annual cost. Expand the focused summary to see payroll and budgets by track and grade. The Pages simulation uses synthetic dimension groups that anyone can inspect.
@@ -89,6 +109,6 @@ Start with [module.clj](src/chart/module.clj), [reads.clj](src/chart/reads.clj),
 
 Pages serves recorded data. The local server remains the way to switch live backends. Use the run selector to compare local and hosted results, and download the exact samples behind the dashboard. Hardware and load vary across hosted runners.
 
-To refresh the site on a fork, enable Actions and choose GitHub Actions as the Pages source in repository settings. Run **Cluster benchmark** manually on the default branch (`demo`). The workflow needs permission to push new JSON files under `runs/`. Each run starts a fresh PostgreSQL service and a real Rama cluster on an ephemeral Linux VM. The workflow validates two six-phase runs and one eight-phase financial run before recording them. Each must have zero read errors. **Publish Canopy** rebuilds on successful completion, on pushes to demo and on manual dispatch.
+To refresh the site on a fork, enable Actions and choose GitHub Actions as the Pages source in repository settings. Run **Cluster benchmark** manually on the default branch (`demo`). The workflow needs permission to push new JSON files under `runs/`. Each run starts a fresh PostgreSQL service and a real Rama cluster on an ephemeral Linux VM. The full workflow validates the baseline, ABAC, financial and mixed results before recording them. Each must have zero read errors. **Publish Canopy** rebuilds on successful completion, on pushes to demo and on manual dispatch.
 
 To regenerate the chart after fixture changes, run `clojure -M:+default:dev scripts/export.clj`. Build with `python3 scripts/pages.py` and serve locally with `python3 -m http.server 8080 --bind 127.0.0.1 --directory target/pages`. The static site uses relative paths and only the synthetic display snapshot, run history and viewer assets.
