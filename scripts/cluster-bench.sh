@@ -36,7 +36,15 @@ wait_log 'Launch of module chart.module/Chart complete'
 mkdir -p runs
 clojure -M:+default:dev scripts/test-access.clj
 clojure -M:+default:dev scripts/test-rollup.clj
-for cmd in bench bench-access bench-finance; do
+commands=(bench bench-access bench-finance bench-mixed)
+if [[ "${WORKLOAD:-all}" == mixed ]]; then commands=(bench-mixed); fi
+for cmd in "${commands[@]}"; do
+  if [[ "$cmd" == bench-mixed ]]; then
+    clojure -J-Xmx3g -M:+default:dev -m chart.main "$cmd" | tee "$RUNNER_TEMP/run.log"
+    tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+      select(.workload=="mixed" and (.results|length)==12) | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID-$cmd.json"
+    continue
+  fi
   phases=6
   if [[ "$cmd" == bench-finance ]]; then phases=8; fi
   clojure -J-Xmx3g -M:+default:dev -m chart.main "$cmd" | tee "$RUNNER_TEMP/run.log"

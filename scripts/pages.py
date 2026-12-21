@@ -9,9 +9,40 @@ if out.exists():
     shutil.rmtree(out)
 shutil.copytree('site', out)
 (out / 'runs').mkdir()
+mixed = []
+
+def validate_mixed(run):
+    assert run['depth'] == 2 and len(run['events']) == 100
+    assert len({event['id'] for event in run['events']}) == 100
+    expected = {(engine, pct) for engine in ('pg-live', 'pg-view', 'rama-live', 'rama-view')
+                for pct in (5, 20, 50)}
+    for row in run['results']:
+        expected.remove((row['engine'], row['writePercent']))
+        writes = row['writePercent'] * 2
+        assert row['clients'] == 4 and row['violations'] == 0
+        assert row['grants'] == row['revocations'] == 5
+        assert row['elapsed'] > 0 and math.isclose(row['ops'], 200000 / row['elapsed'])
+        trace = row['trace']
+        assert len(trace) == 200 - writes
+        assert all(0 <= t['required'] <= writes and 0 <= t['version'] <= writes for t in trace)
+        assert row['stale'] == sum(t['version'] < t['required'] for t in trace)
+        assert row['restricted'] == sum(t['viewer'] == 'staff' for t in trace)
+        assert 0 < row['restricted'] < len(trace)
+        for k, n in [('read', 200-writes), ('ack', writes), ('visible', 10), ('catchup', 10)]:
+            xs = sorted(row[k]['samples'])
+            assert len(xs) == n and all(math.isfinite(x) and x >= 0 for x in xs)
+            for p in (50, 95, 99):
+                assert row[k][f'p{p}'] == xs[math.ceil(p*n/100)-1]
+    assert not expected
+
 index = []
 for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.json')]:
     run = json.loads(path.read_text())
+    if run.get('workload') == 'mixed':
+        validate_mixed(run)
+        shutil.copyfile(path, out / 'runs' / path.name)
+        mixed.append({'file': path.name, 'date': run['date'], 'id': run['run']})
+        continue
     finance = run.get('workload') == 'finance'
     readers = ('pg-live', 'pg-view', 'rama-live', 'rama-view') if finance else ('pg', 'bounded', 'broad')
     if finance:
@@ -34,3 +65,4 @@ for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.j
     index.append({'finance': finance, 'viewer': run.get('viewer'), 'file': path.name, 'date': run['date'], 'id': run.get('run')})
 index.sort(key=lambda item: item['date'], reverse=True)
 (out / 'index.json').write_text(json.dumps(index))
+(out / 'mixed.json').write_text(json.dumps(sorted(mixed, key=lambda x: x['date'], reverse=True)))

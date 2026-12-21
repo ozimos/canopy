@@ -1,5 +1,12 @@
 name: Cluster benchmark
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: Benchmark set
+        type: choice
+        options: [all, mixed]
+        default: all
 permissions:
   contents: write
 concurrency: cluster-benchmark
@@ -26,6 +33,8 @@ jobs:
         with:
           cli: latest
       - run: bash scripts/cluster-bench.sh
+        env:
+          WORKLOAD: ${{ inputs.workload }}
       - name: Record validated samples
         run: |
           git config user.name 'github-actions[bot]'

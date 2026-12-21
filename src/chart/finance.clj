@@ -93,7 +93,8 @@
             (when (= (:id user) "staff") (assert (= 0 (:cost root) (:open root))))
             (when (= (:id user) "director") (assert (= 2000 (:open root))))))))
     (println "Verified four financial readers, five depths, salary and vacancy changes, replay and restore")
-    (fn [user] (readers engines sources user))))
+    {:db db :engines engines :sources sources :batches batches :send! send!
+     :readers (fn [user] (readers engines sources user))}))
 
 (defn measure [paths depth user]
   (let [tree ((paths "pg-live") depth)]

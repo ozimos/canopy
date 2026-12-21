@@ -1,5 +1,5 @@
 (ns chart.main
-  (:require [chart.finance :as finance] [chart.access :as access] [chart.fixture :as fx] [chart.reads :as reads] [chart.bench :as bench]
+  (:require [chart.mixed :as mixed] [chart.finance :as finance] [chart.access :as access] [chart.fixture :as fx] [chart.reads :as reads] [chart.bench :as bench]
             [com.rpl.rama :as rama]
             [clojure.java.io :as io] [jsonista.core :as json])
   (:import [com.sun.net.httpserver HttpServer HttpHandler]
@@ -84,7 +84,7 @@
         access? (and (not (System/getenv "CHART_SQL_READER"))
                      (not (#{"verify" "bench"} (first args))))
         mode (if (System/getenv "CHART_SQL_READER") "Cluster · SQL adapter" "Cluster · standalone")
-        _ (when (and (= "bench-finance" (first args)) (not access?))
+        _ (when (and (#{"bench-finance" "bench-mixed"} (first args)) (not access?))
             (throw (ex-info "Financial benchmark requires standalone SQL" {})))
         rows (if access? (fx/access-data) (fx/data))]
     (try
@@ -93,13 +93,15 @@
           (with-open [cm (rama/open-cluster-manager {"conductor.host" host})]
             (let [index (reads/seed! cm rows)
                   engines (reads/engines db index access?)
-                  financial (when (and access? (not (#{"bench-access" "verify-access"} (first args))))
-                              (finance/init! db cm rows (first index) engines))]
+                  context (when (and access? (not (#{"bench-access" "verify-access"} (first args))))
+                              (finance/init! db cm rows (first index) engines))
+                  financial (:readers context)]
               (doseq [depth (range 5)]
                 (println "Parity at depth" depth (bench/verify! engines depth))
                 (when access? (verify-access! engines depth)))
               (case (first args)
                 ("verify" "verify-access") nil
+                "bench-mixed" (println (json/write-value-as-string (mixed/measure context rows)))
                 "bench-finance" (let [user (access/by-id "partner")]
                                   (println (json/write-value-as-string
                                             (finance/measure (financial user) 2 user))))
