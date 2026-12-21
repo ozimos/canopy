@@ -68,3 +68,17 @@
       (jdbc/execute! db [(str "create schema " schema)])
       (try (seed! db rows) (f db)
            (finally (jdbc/execute! db [(str "drop schema " schema " cascade")]))))))
+
+(defn access-data []
+  (let [rows (data)]
+    (assoc rows :access true
+      :people (mapv (fn [i p]
+                      (let [manager (or (zero? i) (even? (quot (dec i) 4)))]
+                        (assoc p :job_track (if manager "M" "IC")
+                               :job_level (if (zero? i) 8 (inc (mod (quot i 3) 7)))
+                               :job_title (cond (zero? i) "CEO" manager "Manager" :else "Specialist"))))
+                    (range) (:people rows))
+      :jobs (mapv (fn [i job]
+                    (assoc job :job_track (if (even? (quot i 4)) "IC" "M")
+                           :job_level (inc (mod (+ i (* 3 (quot i 4))) 8)) :base_salary (+ 65000 (* i 75))))
+                  (range) (:jobs rows)))))

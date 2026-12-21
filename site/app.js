@@ -12,6 +12,7 @@ async function get(path){
 }
 function render(){
   if(!run) return
+  $('workload').textContent=(run.viewer?'Runtime ABAC · Engineering HR':'Unrestricted baseline')+' · '+run.people+' people · '+run.roles+' visible openings · PostgreSQL and a real Rama cluster'
   const rows = run.results.filter(r=>r.clients===clients)
   const metric = $('metric').value
   const largest = Math.max(...rows.map(r=>r[metric]))
@@ -77,7 +78,7 @@ route()
 get('chart.json').then(data=>{chart=data;draw()}).catch(fail)
 get('index.json').then(index=>{
   for(const item of index){
-    const label=(item.id?'Actions':'Local')+' · '+new Date(item.date).toLocaleString()
+    const label=(item.viewer?'ABAC':'Baseline')+' · '+(item.id?'Actions':'Local')+' · '+new Date(item.date).toLocaleString()
     $('runs').add(new Option(label,item.file))
   }
   return selectRun()

@@ -4,7 +4,7 @@
 
 ;; Store raw facts in bounded pages. A manager owns outgoing edges, including
 ;; the ids just below the visible boundary, and their open roles.
-(defn seed! [cm {:keys [people edges jobs]}]
+(defn seed! [cm {:keys [people edges jobs access]}]
   (let [module (r/get-module-name m/Chart)
         depot (r/foreign-depot cm module "*pages")
         stream (str (random-uuid))
@@ -18,7 +18,7 @@
                  :edges (vec (mapcat (comp reports :employee_id) group))
                  :jobs (vec (mapcat (comp roles :employee_id) group))}
           (zero? level) (assoc :units fx/units
-                               :totals {:active_employee_count (count people)
+                               :totals {:access access :active_employee_count (count people)
                                         :chart_headcount_count (count jobs)})) :ack))
     [stream (r/foreign-pstate cm module "$$levels")]))
 
@@ -32,9 +32,9 @@
         jobs (vec (mapcat :jobs visible))]
     (pg/tree people (mapcat :edges visible) jobs units totals)))
 
-(defn engines [db index]
+(defn engines [db index access?]
   (let [sql (if-let [adapter (System/getenv "CHART_SQL_READER")]
               (requiring-resolve (symbol adapter)) pg/read-tree)]
-    {"pg" #(sql db %)
+    {"pg" (if access? #(pg/read-tree db % true) #(sql db %))
      "bounded" #(rama-chart index true %)
      "broad" #(rama-chart index false %)}))

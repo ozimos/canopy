@@ -15,7 +15,7 @@
 <section id="benchmarks">
 <div class="eyebrow">Read performance / depth 2</div>
 <div class="line"><h1>Benchmark results</h1><select id="runs" aria-label="Recorded run"></select></div>
-<p>Three ways to fetch the same 21 people and 21 open roles. Explore recorded results from a real Rama cluster and PostgreSQL.</p>
+<p id="workload"></p>
 <div class="panel">
 <div class="line"><h2>Read latency</h2><div class="switch"><button id="serial" aria-pressed="true">Serial</button><button id="parallel" aria-pressed="false">4 clients</button></div></div>
 <div class="line"><span id="caption"></span><select id="metric" aria-label="Latency percentile"><option value="p50">Median · p50</option><option value="p95">Tail · p95</option><option value="p99">Tail · p99</option></select></div>

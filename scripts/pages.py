@@ -20,7 +20,8 @@ for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.j
         assert all(math.isfinite(v) and v >= 0 for v in samples)
         for p in (50, 95, 99):
             assert row[f'p{p}'] == samples[math.ceil(len(samples)*p/100)-1]
-    assert not expected and run['depth'] == 2 and run['people'] == run['roles'] == 21
+    assert not expected and run['depth'] == 2 and run['people'] == 21
+    assert run['roles'] == {None: 21, 'partner': 3}[run.get('viewer')]
     shutil.copyfile(path, out / 'runs' / path.name)
-    index.append({'file': path.name, 'date': run['date'], 'id': run.get('run')})
+    index.append({'viewer': run.get('viewer'), 'file': path.name, 'date': run['date'], 'id': run.get('run')})
 (out / 'index.json').write_text(json.dumps(index))

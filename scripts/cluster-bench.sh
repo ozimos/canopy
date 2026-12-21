@@ -34,7 +34,11 @@ wait_log 'Conductor started successfully'
 bash deploy.sh
 wait_log 'Launch of module chart.module/Chart complete'
 mkdir -p runs
-clojure -J-Xmx3g -M:+default:dev -m chart.main bench | tee "$RUNNER_TEMP/run.log"
-tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
-  select((.results | length)==6 and all(.results[]; .errors==0 and (.samples|length)==(if .clients==1 then 50 else 40 end)))
-  | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID.json"
+clojure -M:+default:dev scripts/test-access.clj
+for cmd in bench bench-access; do
+  clojure -J-Xmx3g -M:+default:dev -m chart.main "$cmd" | tee "$RUNNER_TEMP/run.log"
+  tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+    select((.results | length)==6 and all(.results[]; .errors==0 and (.samples|length)==(if .clients==1 then 50 else 40 end)))
+    | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID-$cmd.json"
+done
+python3 scripts/pages.py

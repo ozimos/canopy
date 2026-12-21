@@ -8,11 +8,17 @@ async function api(path,options) {
   if(!r.ok) throw Error(await r.text())
   return r.json()
 }
+const viewerPath = () => $('viewer').value ? '/'+$('viewer').value : ''
+function details(row){
+  if(!row.track) return ''
+  return '<small>'+row.team+' · '+row.track+row.grade+(row.salary!=null?' · $'+row.salary.toLocaleString('en-US'):'')+'</small>'
+}
 function card(p){
   const initials = p.name.split(' ').map(s=>s[0]).join('')
   return `<button class="card" data-id="${p.id}" title="Focus on ${p.name}">
-    <span class="avatar">${initials}</span><span><b>${p.name}</b><small>${p.title}</small></span>
-    <span class="num">${p.children.length} ↓</span></button>`
+    <span class="avatar">${initials}</span><span><b>${p.name}</b><small>${p.title}</small>${details(p)}</span>
+    <span class="num">${p.children.length} ↓</span></button>
+    ${p.roles.filter(r=>r.track).map(r=>`<div class="opening">Open · ${r.request_id}${details(r)}</div>`).join('')}`
 }
 function draw(){
   let p = people.get(root)
@@ -20,7 +26,7 @@ function draw(){
   const child = p => card(p)+(reports(p).length ? '<div class="reports">'+reports(p).map(child).join('')+'</div>' : '')
   const branches = reports(p).map((item,i)=>`<div class="branch" style="--tint:${palette[i][0]};--line:${palette[i][1]}">${child(item)}</div>`).join('')
   $('canvas').innerHTML = `<div class="tree"><div class="root">${card(p)}</div>${branches ? '<div class="branches">'+branches+'</div>' : ''}</div>`
-  $('detail').textContent = p.name+' · '+p.team+' · '+p.children.length+' reports · '+p.roles.length+' open role · '+p.id
+  $('detail').textContent = p.name+' · '+p.team+' · '+p.children.length+' reports · '+p.roles.length+' open roles · '+p.id
   $('reset').hidden = !p.level
 }
 $('canvas').onclick = e => {
@@ -31,7 +37,11 @@ $('reset').onclick = ()=>{root=people.keys().next().value;draw()}
 async function load(){
   const id=++request
   $('note').textContent='Reading chart…'
-  const data=await api('/chart/'+$('engine').value+'/'+$('depth').value)
+  people=null
+  $('canvas').replaceChildren()
+  $('detail').textContent=''
+  $('reset').hidden=true
+  const data=await api('/chart/'+$('engine').value+'/'+$('depth').value+viewerPath())
   if(id!==request || benchmark()) return
   people=new Map(data.people.map(p=>[p.id,p]))
   root=data.people[0].id
@@ -46,7 +56,7 @@ function table(rows){
 }
 async function results(run=false){
   clearTimeout(timer)
-  const r=await (run ? api('/run/'+$('depth').value,{method:'POST',headers:{'X-Chart-Lab':'1'}}) : api('/results'))
+  const r=await (run ? api('/run/'+$('depth').value+viewerPath(),{method:'POST',headers:{'X-Chart-Lab':'1'}}) : api('/results'))
   if(!benchmark()) return
   $('results').replaceChildren()
   $('action').disabled=$('depth').disabled=r.status==='running'
@@ -80,6 +90,10 @@ function route(){
   ;(b?results():load()).catch(fail)
 }
 $('action').onclick=()=>{ $('error').textContent='';(benchmark()?results(true):load()).catch(fail) }
-$('engine').onchange=$('depth').onchange=route
-window.onhashchange=route
-route()
+$('viewer').onchange=$('engine').onchange=$('depth').onchange=route
+api('/users').then(users=>{
+  for(const u of users) $('viewer').add(new Option(u.name,u.id))
+  $('viewer').hidden=!users.length
+  window.onhashchange=route
+  route()
+}).catch(fail)

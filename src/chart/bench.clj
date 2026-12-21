@@ -43,8 +43,12 @@
        :p50 (pct 0.50) :p95 (pct 0.95) :p99 (pct 0.99) :max (peek xs)
        :elapsed elapsed :ops (/ (* 1000 total) elapsed)})))
 
-(defn measure [engines depth mode]
-  (let [n (verify! engines depth)]
-    {:date (str (java.time.Instant/now)) :depth depth :mode mode :people n :roles n
+(defn measure
+  ([engines depth mode]
+   (verify! engines depth)
+   (measure engines depth mode ((engines "pg") depth)))
+  ([engines depth mode tree]
+  (let [n (count (:people tree))]
+    {:date (str (java.time.Instant/now)) :depth depth :mode mode :people n :roles (reduce + (map (comp count :roles) (:people tree)))
      :results (vec (for [clients [1 4] engine ["pg" "bounded" "broad"]]
-                     (phase engine (engines engine) depth clients)))}))
+                     (phase engine (engines engine) depth clients)))})))
