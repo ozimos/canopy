@@ -4,6 +4,25 @@
 
 A small Clojure app for investigating one read pattern. A user opens an organization chart to depth two. What is the best way to fetch that slice from a Rama cluster? The app compares a PostgreSQL closure query with two access patterns on the same Rama PState.
 
+## Phase 2 · Incremental subtree financials
+
+[Try the chart](https://ozimos.github.io/canopy/#chart). Choose Engineering HR and focus a manager. The summary includes the manager and all descendants regardless of display depth. Each visible card has employee count, authorized vacancies and visible annual cost. Expand the focused summary to see payroll and budgets by track and grade. The Pages simulation uses synthetic dimension groups that anyone can inspect.
+
+On a fresh cluster, redeploy with `bash deploy.sh` and run `clojure -M:+default:dev -m chart.main bench-finance`. Omit `bench-finance` for the local UI. The old module lacks the finance depot. For a policy-only check use `clojure -M:+default:dev scripts/test-rollup.clj`.
+
+| Reader | Financial computation |
+| --- | --- |
+| pg-live | SQL groups active employments and approved vacancies via the reporting closure |
+| pg-view | A PostgreSQL worker drains signed deltas and updates indexed totals atomically |
+| rama-live | A query topology folds raw financial pages in the worker |
+| rama-view | A stream topology maintains ancestor totals and a query reads the requested range |
+
+All four return the same chart plus summaries. Both databases group by ancestor, department, track and grade. The application applies ABAC before sending any amounts to the browser. Changing personas needs no rebuild. The fixture's breadth-first IDs make each requested depth a contiguous prefix. Rama facts carry the first five ancestors including the owner when visible. PostgreSQL uses the equivalent closure. Both maintain only summary keys for the 341 people selectable at depths 0–4.
+
+The [driver](src/chart/finance.clj) checks all four group maps at five depths and validates a salary increase, a vacancy moving out of Engineering, duplicate Rama page delivery and restoration. The PG worker drains on demand. The Rama finance stream uses replacement pages separate from the chart index. Only below-display facts change in these checks. The driver restores them before timing. No writes race the two reads that assemble each response. This phase does not establish concurrent snapshot consistency, projection freshness or write costs.
+
+The timer includes the bounded chart read, financial query, transport, ABAC and response assembly. Engine order is fixed as above. The benchmark records 50 serial and 40 concurrent reads per path. Compare runtime against projection within each backend first. The organization occupies one Rama partition.
+
 ## Phase 1 · Permission-aware charts
 
 [Try the policy editor](https://ozimos.github.io/canopy/#chart). Start with Mira, then change the compensation ceiling from level 5 to 8. The budget on req-00008 becomes visible while the number of openings stays the same. Switch to Ari to remove every opening and pay field while retaining the employee hierarchy.
@@ -22,7 +41,7 @@ Each grant requires a matching action, department, track and inclusive grade cei
 
 The loopback server uses synthetic persona selection, without login. Try `/chart/pg/2/partner`, `/chart/bounded/2/partner` or `/chart/broad/2/partner`. Omitting the persona defaults to staff. Unknown persona names are rejected. The static Pages editor is a browser simulation with public synthetic data. Its temporary changes affect only the preview. Never use real personnel data with either demo.
 
-The original CLI commands `bench` and `verify` use the unrestricted fixture. Use `verify-access` to compare the three readers for all five viewers at depths 0–4, or `bench-access` for the timed Engineering HR workload. Run `clojure -M:+default:dev scripts/test-access.clj` for fast policy checks without a cluster. The standalone UI benchmarks the selected viewer. The optional external SQL adapter supports only the original workload.
+The original CLI commands `bench` and `verify` use the unrestricted fixture. Use `verify-access` to compare the three readers for all five viewers at depths 0–4, or `bench-access` for the timed Engineering HR workload. Run `clojure -M:+default:dev scripts/test-access.clj` for fast policy checks without a cluster. The standalone UI now benchmarks financials for the selected viewer. The optional external SQL adapter supports only the original workload.
 
 ## Run locally
 
@@ -70,6 +89,6 @@ Start with [module.clj](src/chart/module.clj), [reads.clj](src/chart/reads.clj),
 
 Pages serves recorded data. The local server remains the way to switch live backends. Use the run selector to compare local and hosted results, and download the exact samples behind the dashboard. Hardware and load vary across hosted runners.
 
-To refresh the site on a fork, enable Actions and choose GitHub Actions as the Pages source in repository settings. Run **Cluster benchmark** manually on the default branch (`demo`). The workflow needs permission to push new JSON files under `runs/`. Each run starts a fresh PostgreSQL service and a real Rama cluster on an ephemeral Linux VM. The workflow validates both six-phase results before recording either. Each must have zero read errors. **Publish Canopy** rebuilds on successful completion, on pushes to demo and on manual dispatch.
+To refresh the site on a fork, enable Actions and choose GitHub Actions as the Pages source in repository settings. Run **Cluster benchmark** manually on the default branch (`demo`). The workflow needs permission to push new JSON files under `runs/`. Each run starts a fresh PostgreSQL service and a real Rama cluster on an ephemeral Linux VM. The workflow validates two six-phase runs and one eight-phase financial run before recording them. Each must have zero read errors. **Publish Canopy** rebuilds on successful completion, on pushes to demo and on manual dispatch.
 
 To regenerate the chart after fixture changes, run `clojure -M:+default:dev scripts/export.clj`. Build with `python3 scripts/pages.py` and serve locally with `python3 -m http.server 8080 --bind 127.0.0.1 --directory target/pages`. The static site uses relative paths and only the synthetic display snapshot, run history and viewer assets.

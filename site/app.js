@@ -1,6 +1,8 @@
 const $ = id => document.getElementById(id)
 const engines = {pg:'PostgreSQL',bounded:'Rama bounded',broad:'Rama broad'}
+Object.assign(engines,{'pg-live':'PG runtime','pg-view':'PG projection','rama-live':'Rama runtime','rama-view':'Rama projection'})
 const colors = {pg:'#0b8066',bounded:'#3567bd',broad:'#8b56ae'}
+Object.assign(colors,{'pg-live':'#0b8066','pg-view':'#0b5252','rama-live':'#3567bd','rama-view':'#67459c'})
 const repo = 'https://github.com/ozimos/canopy'
 const fmt = n => n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 let clients = 1, run, chart, focusId
@@ -12,7 +14,7 @@ async function get(path){
 }
 function render(){
   if(!run) return
-  $('workload').textContent=(run.viewer?'Runtime ABAC · Engineering HR':'Unrestricted baseline')+' · '+run.people+' people · '+run.roles+' visible openings · PostgreSQL and a real Rama cluster'
+  $('workload').textContent=(run.workload==='finance'?'Subtree financials · Engineering HR':run.viewer?'Runtime ABAC · Engineering HR':'Unrestricted baseline')+' · '+run.people+' people · '+run.roles+' visible openings · PostgreSQL and a real Rama cluster'
   const rows = run.results.filter(r=>r.clients===clients)
   const metric = $('metric').value
   const largest = Math.max(...rows.map(r=>r[metric]))
@@ -94,20 +96,49 @@ function describe(row){
   const pay=allows('pay',row)?'<strong class="pay">$'+row.salary.toLocaleString('en-US')+'</strong>':''
   return '<small>'+row.team+' · '+row.track+row.grade+'</small>'+pay
 }
+const money=n=>'$'+n.toLocaleString('en-US')
+function summary(person){
+  const parts=new Map()
+  for(const [[team,track,grade],[employees,vacancies,payroll,budget]] of chart.groups[Number(person.id.slice(4))]){
+    const key=track+grade
+    const row=parts.get(key)||{employees:0,open:0,payroll:0,budget:0}
+    const attrs={team,track,grade}
+    const pay=allows('pay',attrs), open=allows('open',attrs)
+    row.employees+=employees
+    if(open) row.open+=vacancies
+    if(pay) row.payroll+=payroll
+    if(open && pay) row.budget+=budget
+    if(row.employees || row.open) parts.set(key,row)
+  }
+  const sum=k=>Array.from(parts.values()).reduce((n,row)=>n+row[k],0)
+  return {employees:sum('employees'),open:sum('open'),payroll:sum('payroll'),budget:sum('budget'),
+          cost:sum('payroll')+sum('budget'),parts}
+}
+function showTotals(root){
+  const s=summary(root)
+  $('scope').textContent=root.name+' · Full subtree'
+  $('totals').innerHTML=[['Employees',s.employees.toLocaleString('en-US')],['Openings',s.open],
+    ['Payroll',money(s.payroll)],['Budget',money(s.budget)],['Visible cost',money(s.cost)]]
+    .map(([label,value])=>`<div><small>${label}</small><strong>${value}</strong></div>`).join('')
+  $('grades').innerHTML=Array.from(s.parts).sort(([a],[b])=>a.localeCompare(b)).map(([label,v])=>
+    `<tr><td>${label}</td><td>${v.employees}</td><td>${v.open}</td><td>${money(v.payroll)}</td><td>${money(v.budget)}</td></tr>`).join('')
+}
 function draw(){
   if(!chart) return
   const depth=Number($('depth').value)
   const people=new Map(chart.people.filter(p=>p.level<=depth).map(p=>[p.id,p]))
   const root=people.get(focusId)||chart.people[0]
   const reports=p=>p.children.map(id=>people.get(id)).filter(Boolean)
+  showTotals(root)
   let employees=0, openings=0, amounts=0
   const card=p=>{
+    const totals=summary(p)
     const roles=p.roles.filter(r=>allows('open',r))
     employees++
     openings+=roles.length
     amounts+=[p,...roles].filter(r=>allows('pay',r)).length
     return `<div class="${p===root?'top':''}"><button data-id="${p.id}" class="person ${p===root?'lead':''}">
-      <b>${p.name.split(' ').map(n=>n[0]).join('')}</b><span>${p.name}<small>${p.title}</small>${describe(p)}</span></button>
+      <b>${p.name.split(' ').map(n=>n[0]).join('')}</b><span>${p.name}<small>${p.title}</small>${describe(p)}<small class="subcost">Team · ${totals.employees} staff · ${totals.open} open<br>${money(totals.cost)} visible</small></span></button>
       ${roles.map(r=>`<div class="opening" data-role="${r.request_id}">Open · ${r.request_id}${describe(r)}</div>`).join('')}</div>`
   }
   const branch=p=>card(p)+(reports(p).length?'<div class="nested">'+reports(p).map(branch).join('')+'</div>':'')
@@ -136,7 +167,7 @@ $('metric').onchange=render
 $('reset').onclick=$('depth').onchange=()=>{focusId=null;draw()}
 $('canvas').onclick=e=>{
   const button=e.target.closest('[data-id]')
-  if(button){focusId=button.dataset.id;draw();$('canvas').scrollIntoView({block:'nearest'})}
+  if(button){focusId=button.dataset.id;draw();$('scope').scrollIntoView({block:'nearest'})}
 }
 window.onhashchange=route
 route()
@@ -149,7 +180,7 @@ get('chart.json').then(data=>{
 }).catch(fail)
 get('index.json').then(index=>{
   for(const item of index){
-    const label=(item.viewer?'ABAC':'Baseline')+' · '+(item.id?'Actions':'Local')+' · '+new Date(item.date).toLocaleString()
+    const label=(item.finance?'Financials':item.viewer?'ABAC':'Baseline')+' · '+(item.id?'Actions':'Local')+' · '+new Date(item.date).toLocaleString()
     $('runs').add(new Option(label,item.file))
   }
   return selectRun()

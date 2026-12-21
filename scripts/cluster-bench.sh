@@ -35,10 +35,13 @@ bash deploy.sh
 wait_log 'Launch of module chart.module/Chart complete'
 mkdir -p runs
 clojure -M:+default:dev scripts/test-access.clj
-for cmd in bench bench-access; do
+clojure -M:+default:dev scripts/test-rollup.clj
+for cmd in bench bench-access bench-finance; do
+  phases=6
+  if [[ "$cmd" == bench-finance ]]; then phases=8; fi
   clojure -J-Xmx3g -M:+default:dev -m chart.main "$cmd" | tee "$RUNNER_TEMP/run.log"
-  tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
-    select((.results | length)==6 and all(.results[]; .errors==0 and (.samples|length)==(if .clients==1 then 50 else 40 end)))
+  tail -1 "$RUNNER_TEMP/run.log" | jq -e --argjson phases "$phases" --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+    select((.results | length)==$phases and all(.results[]; .errors==0 and (.samples|length)==(if .clients==1 then 50 else 40 end)))
     | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID-$cmd.json"
 done
 python3 scripts/pages.py

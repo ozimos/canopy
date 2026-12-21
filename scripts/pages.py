@@ -12,7 +12,15 @@ shutil.copytree('site', out)
 index = []
 for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.json')]:
     run = json.loads(path.read_text())
-    expected = {(name, clients) for name in ('pg', 'bounded', 'broad') for clients in (1, 4)}
+    finance = run.get('workload') == 'finance'
+    readers = ('pg-live', 'pg-view', 'rama-live', 'rama-view') if finance else ('pg', 'bounded', 'broad')
+    if finance:
+        root = run['summary']
+        assert root['employees'] == 8000 and root['open'] == 250
+        assert root['cost'] == root['payroll'] + root['budget']
+        for key in ('employees', 'open', 'payroll', 'budget'):
+            assert root[key] == sum(item[key] for item in root['breakdown'])
+    expected = {(name, clients) for name in readers for clients in (1, 4)}
     for row in run['results']:
         expected.remove((row['engine'], row['clients']))
         samples = sorted(row['samples'])
@@ -23,5 +31,6 @@ for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.j
     assert not expected and run['depth'] == 2 and run['people'] == 21
     assert run['roles'] == {None: 21, 'partner': 3}[run.get('viewer')]
     shutil.copyfile(path, out / 'runs' / path.name)
-    index.append({'viewer': run.get('viewer'), 'file': path.name, 'date': run['date'], 'id': run.get('run')})
+    index.append({'finance': finance, 'viewer': run.get('viewer'), 'file': path.name, 'date': run['date'], 'id': run.get('run')})
+index.sort(key=lambda item: item['date'], reverse=True)
 (out / 'index.json').write_text(json.dumps(index))

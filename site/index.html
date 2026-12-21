@@ -40,6 +40,13 @@
 <small>Browser simulation with public synthetic data. Changes reset when you switch viewers. The local server enforces these rules before sending JSON.</small>
 </div>
 <div class="line"><span id="detail"></span><button id="reset">Back to CEO</button></div>
+<div class="panel finance">
+<h2 id="scope"></h2>
+<p>Includes the selected person and all descendants, even beyond the chart depth. Only authorized annual amounts contribute. A zero can mean no access.</p>
+<div id="totals" aria-live="polite"></div>
+<details><summary>Breakdown by track and level</summary>
+<div class="scroll"><table><thead><tr><th>Grade</th><th>Employees</th><th>Openings</th><th>Payroll</th><th>Budget</th></tr></thead><tbody id="grades"></tbody></table></div></details>
+</div>
 <div id="canvas"></div>
 </section>
 <section id="method" hidden>
@@ -52,6 +59,13 @@
 <article><h3>Rama broad</h3>Same level index<br>All pages, client filter</article>
 </div><b>Shared chart assembly → payload equality check</b></div>
 <div class="copy">
+<h2>Phase 2 · Subtree financials</h2>
+<p>A depth-two request draws 21 employees. Its CEO summary still includes 8,000 employees and evaluates all 2,000 vacancies. Each displayed employee gets a summary including themselves and every descendant. The breakdown groups job tracks and grades. Visible cost adds authorized payroll to authorized vacancy budgets.</p>
+<div class="paths">
+<article><h3>PostgreSQL</h3>Runtime joins the reporting closure to employee and vacancy facts. A worker consumes signed changes from a queue and upserts the same groups in one transaction. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/worker.clj">Worker ↗</a></article>
+<article><h3>Rama</h3>One query topology folds fact pages inside the worker. A second reads a PState maintained by subtracting the previous page and adding its replacement. Both use the bounded chart. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/module.clj">Topology ↗</a></article>
+<article><h3>Shared policy</h3>All four paths group by ancestor, department, track and grade. The trusted application applies the same viewer grants to those groups before returning JSON. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/rollup.clj">Policy and totals ↗</a></article></div>
+<p>Before timing, the driver raises a salary and moves a vacancy between departments below display depth. It replays the Rama replacements and checks every projected group against fresh computation after each change and restoration. Reads run on stable data in the order PG runtime, PG projection, Rama runtime, Rama projection. The comparison measures read latency. It excludes maintenance cost, write lag and concurrent updates.</p>
 <h2>Baseline and runtime ABAC</h2>
 <p>The original benchmark grants unrestricted access. The second workload uses five synthetic viewers with attribute-based access control (ABAC). All employees remain visible. Opening visibility and pay are independent grants. Each matches the record’s department, job track and maximum grade. Chart depth and job grade are independent.</p>
 <p>The timed viewer is Mira from Engineering HR. At depth two she sees 21 people, three Engineering IC openings and compensation through level five. The application applies the same policy to each reader’s assembled data before returning JSON. It removes hidden roles, recomputes visible counts and omits unauthorized salaries. Raw data still crosses the database boundary. No per-viewer projections are maintained in this phase.</p>
@@ -62,12 +76,12 @@
 <h3>Rama</h3><p>The seed groups up to 128 managers per page with their outgoing edges and roles. A depot partitions by organization. A stream topology writes pages into a subindexed PState keyed by level and page number. The bounded reader selects a sorted range through the requested depth. The broad reader fetches all pages and trims them locally. Both use the same index. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/module.clj">Topology ↗</a> · <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/reads.clj">Readers ↗</a></p>
 <h2>What the clock includes</h2>
 <p>Before timing, the driver checks counts and compares complete chart payloads at depths zero through four. Each timed call includes client access, deserialization and chart assembly. Setup, writes, HTTP, JSON encoding and browser rendering are outside the timer.</p>
-<p>Serial runs use ten warmups and 50 measured reads. Each of four concurrent clients warms up twice and performs ten measured reads after a shared start signal. Each phase runs PostgreSQL, bounded Rama, then broad Rama. Percentiles use nearest rank. Throughput divides successful reads by elapsed wall time. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/bench.clj">Timing code ↗</a></p>
+<p>Serial runs use ten warmups and 50 measured reads. Each of four concurrent clients warms up twice and performs ten measured reads after a shared start signal. The two earlier workloads run PostgreSQL, bounded Rama, then broad Rama. Percentiles use nearest rank. Throughput divides successful reads by elapsed wall time. <a href="https://github.com/ozimos/canopy/blob/demo/src/chart/bench.clj">Timing code ↗</a></p>
 <h2>Reproduce a run</h2>
 <p>Open the <a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">cluster workflow</a> on your fork, enable Actions and select Run workflow on the demo branch. The Linux runner starts PostgreSQL 16 and Rama 1.10.0 with ZooKeeper, conductor, supervisor and a worker with four tasks, four threads and replication factor one. The workflow records validated JSON in Git. GitHub Pages serves snapshots only. For a local run, follow the <a href="https://github.com/ozimos/canopy#readme">setup guide</a>.</p>
 <h2>Limits and open questions</h2>
-<p>This is one unrestricted organization on one host. The experiment leaves out writes, reparenting, authentication, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
-<p>How much latency comes from serialization versus task queues? Could a different partition key or a query topology improve concurrency? What would that cost when a manager changes teams?</p>
+<p>This is one synthetic organization on one host. The experiment leaves out writes, reparenting, authentication, remote network hops and multi-tenant contention. The original local sample and cloud runs use different machines. A single run cannot establish an engine-wide advantage.</p>
+<p>How much latency comes from serialization versus task queues? Could a different partition key or a combined chart and summary query improve concurrency? What would that cost when a manager changes teams?</p>
 </div></section>
 </main><footer class="wrap">Canopy · Org chart lab · MIT</footer>
 </body></html>
