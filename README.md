@@ -4,6 +4,23 @@
 
 A small Clojure app for investigating one read pattern. A user opens an organization chart to depth two. What is the best way to fetch that slice from a Rama cluster? The app compares a PostgreSQL closure query with two access patterns on the same Rama PState.
 
+## Read-after-write experiment
+
+[Compare acknowledgement modes](https://ozimos.github.io/canopy/#mixed). Choose **strict** in the cluster workflow or run `clojure -M:+default:dev -m chart.main bench-strict` with the Phase 2 cluster and database below. The default **all** includes this paired experiment. Use **mixed** for the earlier protocol alone.
+
+The experiment replays each mix and reader twice in one job. Each pair uses identical input events and restores the fixture between modes. The order varies by reader and mix. Each mode measures 1,800 reads and 600 writes across 12 profiles. The writer is sequential and there are four concurrent readers. Compare the two modes of the same reader and mix before comparing engines.
+
+| Mode | PostgreSQL | Rama |
+| --- | --- | --- |
+| Original | Commit source and outbox, signal worker | Wait for stream processing |
+| Strict | Also wait for the worker’s projection transaction to commit | Wait for stream processing |
+
+Both PostgreSQL read paths use the same writer. In strict mode a promise on the FIFO queue links each change to the worker's commit. A failure or 30-second timeout aborts the benchmark. The single writer cannot offer another change until acknowledged. This limits batching. Rama uses the existing `:ack` for both modes, so variation between its runs is a control for measurement noise. Run `clojure -M:+default:dev scripts/test-strict.clj` to check blocking and worker failure propagation.
+
+The freshness threshold is the number of writes acknowledged before a read begins. The returned financial snapshot must match a known event prefix at least that recent. A concurrent in-flight write can be visible early. Strict profiles also require each burst’s first follow-up probe to see the final version, with no retry. The probe is outside acknowledgement latency. The recorded JSON includes per-read versions and probe attempts. The publisher rejects stale strict results.
+
+These checks exercise successful writes and a single local reader application. They do not establish linearizability, durability across crashes, replica behavior or consistency across unrelated chart and financial mutations. Timing includes different underlying work per backend. Use the repeated Rama measurements to judge how much weight to put on small timing differences.
+
 ## Phase 3 · Concurrent reads and writes
 
 [Explore mixed workloads](https://ozimos.github.io/canopy/#mixed). With the Phase 2 module running, use `clojure -M:+default:dev -m chart.main bench-mixed` or select **mixed** in the cluster workflow. The default **all** includes prior workloads. Run on a dedicated disposable database and cluster. The CLI restores changes between profiles. The web server does not expose a mutation endpoint.

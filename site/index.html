@@ -39,6 +39,13 @@
 <div class="line"><h2>Read and write mix</h2>
 <div class="switch" id="mix"><button data-pct="5">95 / 5</button><button data-pct="20">80 / 20</button><button data-pct="50">50 / 50</button></div></div>
 <p id="mixText"></p>
+<div id="paired" hidden>
+<h2>Cost of waiting for the projection</h2>
+<p>Original → strict, using the same data and events. PostgreSQL waits for its worker in strict mode. Rama already waits for stream processing, so its two runs show repeat-run variation.</p>
+<div class="scroll"><table><thead><tr><th>Projection</th><th id="ackHeader">Write · ms</th><th id="readHeader">Read · ms</th><th>Stale reads</th></tr></thead><tbody id="comparison"></tbody></table></div>
+<div class="line"><h2>Detailed results</h2><div class="switch" id="contract"><button data-mode="original">Original</button><button data-mode="strict">Strict</button></div></div>
+</div>
+<p id="guarantee"></p>
 <div class="line">
 <select id="which" aria-label="Measurement"><option value="read">Chart read</option><option value="ack">Write acknowledgement</option><option value="visible">Burst to visible</option><option value="catchup">After last acknowledgement</option></select>
 <select id="rank" aria-label="Percentile"><option value="p50">Median · p50</option><option value="p95">Tail · p95</option><option value="p99">Tail · p99</option></select>
@@ -46,7 +53,7 @@
 <div id="mixedBars"></div>
 <p id="explain"></p>
 <div class="scroll"><table><thead><tr><th>Reader</th><th>Reads · ms</th><th>Writes · ms</th><th>Burst · ms</th><th>Ops/s</th><th>Stale reads</th><th>Violations</th></tr></thead><tbody id="mixedTable"></tbody></table></div>
-<p>PostgreSQL acknowledges a commit before the worker has necessarily updated the projection. Rama waits for stream processing. Compare burst visibility alongside acknowledgement latency.</p>
+
 </div>
 <div class="panel">
 <div class="line"><h2>Read freshness</h2><label>Burst <input type="range" id="burst" min="1" max="10" value="1"> <output id="number"></output></label></div>
@@ -89,6 +96,9 @@
 <article><h3>Rama broad</h3>Same level index<br>All pages, client filter</article>
 </div><b>Shared chart assembly → payload equality check</b></div>
 <div class="copy">
+<h2>Read-after-write experiment</h2>
+<p>The <a href="#mixed">paired workload</a> runs every reader and mix twice on the same host. Each pair uses the same mutations with a full restore between runs. We vary which mode goes first. The original PostgreSQL path acknowledges the source transaction and queues work. Strict mode waits for a receipt from the worker after its projection transaction commits. Both PostgreSQL readers use this barrier. Both Rama runs use the same stream acknowledgement.</p>
+<p>Each read must include every write acknowledged before it began. A newer version is valid. A strict run fails on any stale response or if the first probe after a burst misses the last acknowledged write. The probe is outside the write timer. An original run can retry the probe. Each run has one sequential writer, one application process and a local cluster. These checks cover this workload only, including updates to financial groups below display depth.</p>
 <h2>Phase 3 · Concurrent reads and writes</h2>
 <p><a href="#mixed">Mixed workloads</a> compares all four financial readers under three read/write mixes. Each path gets five warmups and ten synchronized bursts. Four readers share 19, 16 or 10 chart requests while a single writer applies 1, 4 or 10 changes. Each burst waits for its readers and a successful visibility probe. The ratios describe operation counts. This is a burst test with a recovery point between bursts.</p>
 <p>Raises, employee transfers, budget increases and vacancy transfers change summaries below chart depth two. The reporting tree stays fixed. Both runtime and projected paths maintain projections. A PostgreSQL transaction commits the source and queue together, then wakes a worker. Rama replaces a financial page and acknowledges stream processing. A probe reads the chart and financial groups after the last acknowledgement and retries after 2 ms until current. The reported times include that read.</p>

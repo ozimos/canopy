@@ -36,6 +36,7 @@ wait_log 'Launch of module chart.module/Chart complete'
 mkdir -p runs
 clojure -M:+default:dev scripts/test-access.clj
 clojure -M:+default:dev scripts/test-rollup.clj
+if [[ "${WORKLOAD:-all}" != mixed ]]; then clojure -M:+default:dev scripts/test-strict.clj; fi
 commands=(bench bench-access bench-finance bench-strict)
 if [[ "${WORKLOAD:-all}" == mixed ]]; then commands=(bench-mixed); fi
 if [[ "${WORKLOAD:-all}" == strict ]]; then commands=(bench-strict); fi
