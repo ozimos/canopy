@@ -1,0 +1,36 @@
+--- a/src/chart/finance.clj
++++ b/src/chart/finance.clj
+@@ -11 +11 @@
+-    [path [team (:job_track row) (:job_level row)]
++    [path [team (:job_track row) (:job_level row) (quot (:base_salary row) 10000)]
+--- a/src/chart/worker.clj
++++ b/src/chart/worker.clj
+@@ -11 +11 @@
+-  (str "select c.ancestor_id, team, track, grade, sum(n)::bigint n,
++  (str "select c.ancestor_id, team, track, grade, band, sum(n)::bigint n,
+@@ -14 +14 @@
+-        where c.ancestor_id < ? and c.valid_to is null group by 1,2,3,4"))
++        where c.ancestor_id < ? and c.valid_to is null group by 1,2,3,4,5"))
+@@ -19 +19 @@
+-                 job_level grade, 1 n, 0 vacancies, base_salary payroll, 0 budget
++                 job_level grade, base_salary/10000 band, 1 n, 0 vacancies, base_salary payroll, 0 budget
+@@ -21 +21 @@
+-                 union all select request_id, reporting_manager, name, job_track, job_level,
++                 union all select request_id, reporting_manager, name, job_track, job_level, base_salary/10000,
+@@ -25 +25 @@
+-               "create table buckets (ancestor_id text, team text, track text, grade bigint,
++               "create table buckets (ancestor_id text, team text, track text, grade bigint, band bigint,
+@@ -27 +27 @@
+-                primary key(ancestor_id,team,track,grade))"]]
++                primary key(ancestor_id,team,track,grade,band))"]]
+@@ -33 +33 @@
+-                    " on conflict (ancestor_id,team,track,grade) do update set
++                    " on conflict (ancestor_id,team,track,grade,band) do update set
+@@ -40 +40 @@
+-  (execute tx ["insert into pending select id,owner,team,track,grade,-n,-vacancies,-payroll,-budget
++  (execute tx ["insert into pending select id,owner,team,track,grade,band,-n,-vacancies,-payroll,-budget
+@@ -58,2 +58,2 @@
+-  (reduce (fn [m {:keys [ancestor_id team track grade n vacancies payroll budget]}]
+-            (assoc-in m [(parse-long (subs ancestor_id 4)) [team track grade]]
++  (reduce (fn [m {:keys [ancestor_id team track grade band n vacancies payroll budget]}]
++            (assoc-in m [(parse-long (subs ancestor_id 4)) [team track grade band]]

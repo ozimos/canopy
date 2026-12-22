@@ -37,14 +37,16 @@ mkdir -p runs
 clojure -M:+default:dev scripts/test-access.clj
 clojure -M:+default:dev scripts/test-rollup.clj
 if [[ "${WORKLOAD:-all}" != mixed ]]; then clojure -M:+default:dev scripts/test-strict.clj; fi
-commands=(bench bench-access bench-finance bench-strict)
+commands=(bench bench-access bench-finance bench-strict bench-three)
 if [[ "${WORKLOAD:-all}" == mixed ]]; then commands=(bench-mixed); fi
 if [[ "${WORKLOAD:-all}" == strict ]]; then commands=(bench-strict); fi
+if [[ "${WORKLOAD:-all}" == three ]]; then commands=(bench-three); fi
 for cmd in "${commands[@]}"; do
-  if [[ "$cmd" == bench-mixed || "$cmd" == bench-strict ]]; then
+  if [[ "$cmd" == bench-mixed || "$cmd" == bench-three || "$cmd" == bench-strict ]]; then
     clojure -J-Xmx3g -M:+default:dev -m chart.main "$cmd" | tee "$RUNNER_TEMP/run.log"
     tail -1 "$RUNNER_TEMP/run.log" | jq -e --arg cmd "$cmd" --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
       select(if $cmd=="bench-strict" then .workload=="paired" and (.results|length)==24
+             elif $cmd=="bench-three" then .workload=="three-way" and (.results|length)==48
              else .workload=="mixed" and (.results|length)==12 end) | . + {sha:$sha, run:$run}' > "runs/$GITHUB_RUN_ID-$cmd.json"
     continue
   fi

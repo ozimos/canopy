@@ -38,6 +38,7 @@
 <div class="panel">
 <div class="line"><h2>Read and write mix</h2>
 <div class="switch" id="mix"><button data-pct="5">95 / 5</button><button data-pct="20">80 / 20</button><button data-pct="50">50 / 50</button></div></div>
+<label id="trials" hidden>Trial <select id="trial"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
 <p id="mixText"></p>
 <div id="paired" hidden>
 <h2>Cost of waiting for the projection</h2>
@@ -96,6 +97,9 @@
 <article><h3>Rama broad</h3>Same level index<br>All pages, client filter</article>
 </div><b>Shared chart assembly → payload equality check</b></div>
 <div class="copy">
+<h2>Three ways to maintain projections</h2>
+<p>Every path reads precomputed financial groups. PG transaction applies signed changes before committing the source edit. PG worker runs the same SQL in a second transaction and waits for its receipt. Rama replaces a page of up to 128 facts and waits for stream acknowledgement. A fourth path, PG early, uses the same worker but responds at source commit. Only this control may return stale data.</p>
+<p>Each trial rotates the starting path. Compare the same mix across all four trials to check for warmup effects. The 95/5 mix has just ten writes per trial. These are local calls, one writer and one Rama worker with replication factor one. Different update sizes and storage designs limit generalization.</p>
 <h2>Read-after-write experiment</h2>
 <p>The <a href="#mixed">paired workload</a> runs every reader and mix twice on the same host. Each pair uses the same mutations with a full restore between runs. We vary which mode goes first. The original PostgreSQL path acknowledges the source transaction and queues work. Strict mode waits for a receipt from the worker after its projection transaction commits. Both PostgreSQL readers use this barrier. Both Rama runs use the same stream acknowledgement.</p>
 <p>Each read must include every write acknowledged before it began. A newer version is valid. A strict run fails on any stale response or if the first probe after a burst misses the last acknowledged write. The probe is outside the write timer. An original run can retry the probe. Each run has one sequential writer, one application process and a local cluster. These checks cover this workload only, including updates to financial groups below display depth.</p>

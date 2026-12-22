@@ -84,7 +84,7 @@
         access? (and (not (System/getenv "CHART_SQL_READER"))
                      (not (#{"verify" "bench"} (first args))))
         mode (if (System/getenv "CHART_SQL_READER") "Cluster · SQL adapter" "Cluster · standalone")
-        _ (when (and (#{"bench-finance" "bench-mixed" "bench-strict"} (first args)) (not access?))
+        _ (when (and (#{"bench-finance" "bench-three" "bench-mixed" "bench-strict"} (first args)) (not access?))
             (throw (ex-info "Financial benchmark requires standalone SQL" {})))
         rows (if access? (fx/access-data) (fx/data))]
     (try
@@ -101,6 +101,7 @@
                 (when access? (verify-access! engines depth)))
               (case (first args)
                 ("verify" "verify-access") nil
+                "bench-three" (println (json/write-value-as-string (mixed/three-way context rows)))
                 ("bench-mixed" "bench-strict")
                 (println (json/write-value-as-string
                            (mixed/measure context rows (= "bench-strict" (first args)))))

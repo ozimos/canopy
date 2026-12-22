@@ -1,8 +1,8 @@
 const $ = id => document.getElementById(id)
 const engines = {pg:'PostgreSQL',bounded:'Rama bounded',broad:'Rama broad'}
-Object.assign(engines,{'pg-live':'PG runtime','pg-view':'PG projection','rama-live':'Rama runtime','rama-view':'Rama projection'})
+Object.assign(engines,{'pg-tx':'PG transaction','pg-worker':'PG worker','pg-early':'PG early','pg-live':'PG runtime','pg-view':'PG projection','rama-live':'Rama runtime','rama-view':'Rama projection'})
 const colors = {pg:'#0b8066',bounded:'#3567bd',broad:'#8b56ae'}
-Object.assign(colors,{'pg-live':'#0b8066','pg-view':'#0b5252','rama-live':'#3567bd','rama-view':'#67459c'})
+Object.assign(colors,{'pg-tx':'#0b8066','pg-worker':'#3567bd','pg-early':'#ae6120','pg-live':'#0b8066','pg-view':'#0b5252','rama-live':'#3567bd','rama-view':'#67459c'})
 const repo = 'https://github.com/ozimos/canopy'
 const fmt = n => n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 let clients = 1, run, chart, focusId
@@ -214,7 +214,13 @@ const descriptions={
 function drawMixed(){
   if(!mixedRun)return
   const paired=mixedRun.workload==='paired'
-  const all=mixedRun.results.filter(r=>r.writePercent===writePct)
+  const three=mixedRun.workload==='three-way'
+  $('trials').hidden=!three
+  const all=mixedRun.results.filter(r=>r.writePercent===writePct && (!three || r.trial===+$('trial').value))
+  if(three){
+    const order=['pg-tx','pg-worker','rama-view','pg-early']
+    all.sort((a,b)=>order.indexOf(a.engine)-order.indexOf(b.engine))
+  }
   const rows=all.filter(r=>!paired || r.contract===contract)
   const metric=$('which').value, rank=$('rank').value
   const max=Math.max(...rows.map(r=>r[metric][rank]))
@@ -229,7 +235,9 @@ function drawMixed(){
       return `<tr><td>${engines[id]}</td><td>${change('ack')}</td><td>${change('read')}</td><td>${pair.map(r=>r.stale).join(' → ')} of ${pair[0].trace.length}</td></tr>`
     }).join('')
   }
-  $('guarantee').textContent=paired && contract==='strict'
+  $('guarantee').textContent=three
+    ? 'PG transaction, PG worker and Rama wait for projected data. PG early is a source-only control that can return stale totals.'
+    : paired && contract==='strict'
     ? 'Both backends wait for projection completion. All '+rows.flatMap(r=>r.probes).length+' first post-burst reads were current.'
     : 'PostgreSQL acknowledges the source commit without waiting for the worker. Rama waits for stream processing.'
   const writes=writePct/5, reads=20-writes, round=Number($('burst').value)-1
@@ -258,9 +266,10 @@ async function loadMixed(){
   const data=await get(path)
   if(path!=='runs/'+$('mixedRun').value)return
   mixedRun=data
-  $('which').value=data.workload==='paired'?'ack':'read'
+  $('which').value=data.workload==='mixed'?'read':'ack'
   contract='strict'
   $('mixedJSON').href=path
+  $('mixedLink').hidden=!data.run
   $('mixedLink').href=repo+'/actions/runs/'+data.run
   $('mixedLink').textContent='Actions run #'+data.run
   $('pending').hidden=true
@@ -269,11 +278,11 @@ async function loadMixed(){
 }
 $('contract').onclick=e=>{if(e.target.dataset.mode){contract=e.target.dataset.mode;drawMixed()}}
 $('mix').onclick=e=>{if(e.target.dataset.pct){writePct=+e.target.dataset.pct;drawMixed()}}
-$('which').onchange=$('rank').onchange=$('burst').oninput=drawMixed
+$('trial').onchange=$('which').onchange=$('rank').onchange=$('burst').oninput=drawMixed
 $('mixedRun').onchange=()=>loadMixed().catch(fail)
 get('mixed.json').then(index=>{
   if(!index.length){$('pending').textContent='Waiting for the first validated run.';return}
-  for(const item of index)$('mixedRun').add(new Option((item.paired?'Paired':'Original')+' · '+new Date(item.date).toLocaleString(),item.file))
+  for(const item of index)$('mixedRun').add(new Option(({'three-way':'Three-way',paired:'Paired',mixed:'Original'}[item.workload])+' · '+new Date(item.date).toLocaleString(),item.file))
   const requested=new URLSearchParams(location.search).get('run')
   if(index.some(item=>item.file===requested)) $('mixedRun').value=requested
   return loadMixed()
