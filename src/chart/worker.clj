@@ -27,23 +27,32 @@
                 primary key(ancestor_id,team,track,grade))"]]
     (execute db [sql])))
 
+(defn apply-deltas! [tx]
+  (execute tx [(str "with batch as (delete from pending returning *)
+                     insert into buckets " (aggregate "batch")
+                    " on conflict (ancestor_id,team,track,grade) do update set
+                    n=buckets.n+excluded.n, vacancies=buckets.vacancies+excluded.vacancies,
+                    payroll=buckets.payroll+excluded.payroll, budget=buckets.budget+excluded.budget")
+               (fx/eid 341)])
+  (execute tx ["delete from buckets where n=0 and vacancies=0"]))
+
+(defn stage! [tx id statement]
+  (execute tx ["insert into pending select id,owner,team,track,grade,-n,-vacancies,-payroll,-budget
+                from facts where id=?" id])
+  (execute tx statement)
+  (execute tx ["insert into pending select * from facts where id=?" id]))
+
 (defn drain! [db]
-  ;; A single consumer drains committed changes. A rollback restores the queue.
-  (jdbc/with-transaction [tx db]
-    (execute tx [(str "with batch as (delete from pending returning *)
-                       insert into buckets " (aggregate "batch")
-                      " on conflict (ancestor_id,team,track,grade) do update set
-                      n=buckets.n+excluded.n, vacancies=buckets.vacancies+excluded.vacancies,
-                      payroll=buckets.payroll+excluded.payroll, budget=buckets.budget+excluded.budget")
-                 (fx/eid 341)])
-    (execute tx ["delete from buckets where n=0 and vacancies=0"])))
+  (jdbc/with-transaction [tx db] (apply-deltas! tx)))
 
 (defn change! [db id statement]
+  (jdbc/with-transaction [tx db] (stage! tx id statement)))
+
+;; Identical delta SQL, one commit. The staging rows never become visible.
+(defn transactional! [db id statement]
   (jdbc/with-transaction [tx db]
-    (execute tx ["insert into pending select id,owner,team,track,grade,-n,-vacancies,-payroll,-budget
-                  from facts where id=?" id])
-    (execute tx statement)
-    (execute tx ["insert into pending select * from facts where id=?" id])))
+    (stage! tx id statement)
+    (apply-deltas! tx)))
 
 (defn read-groups [db projected? limit]
   (reduce (fn [m {:keys [ancestor_id team track grade n vacancies payroll budget]}]

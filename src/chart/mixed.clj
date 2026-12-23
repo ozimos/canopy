@@ -96,11 +96,14 @@
           (instance? Throwable result) (throw result)
           (not= :committed result) (throw (ex-info "Invalid worker receipt" {})))))))
 
-(defn write! [{:keys [db send!]} pages queue event undo? strict?]
+(defn write! [{:keys [db send! transactional?]} pages queue event undo? strict?]
   (let [{:keys [index id]} event]
-    (if queue
+    (cond
+      transactional? (worker/transactional! db id (if undo? (:undo event) (:apply event)))
+      queue
       (do (worker/change! db id (if undo? (:undo event) (:apply event)))
           (enqueue! queue strict?))
+      :else
       (let [key (quot index 128)
             page ((swap! pages assoc-in [key :facts (mod index 128)]
                          (if undo? (:old event) (:new event))) key)]
@@ -110,8 +113,8 @@
                    {:keys [events states versions]} name writes strict?]
   (let [pg? (.startsWith name "pg")
         pages (atom batches)
-        queue (when pg? (LinkedBlockingQueue.))
-        consumer (when pg? (future (consume! queue #(worker/drain! db))))
+        queue (when (and pg? (not (:transactional? context))) (LinkedBlockingQueue.))
+        consumer (when queue (future (consume! queue #(worker/drain! db))))
         policy (atom {:epoch 0 :viewer "partner"})
         fetch #(let [tree ((engines (if pg? "pg" "bounded")) 2)]
                  [tree ((sources name) (long 21))])
@@ -187,9 +190,9 @@
       (finally
         (when queue (.put queue :stop) @consumer)
         (doseq [event (reverse (take @committed events))]
-          (if pg? (worker/change! db (:id event) (:undo event))
+          (if queue (worker/change! db (:id event) (:undo event))
               (write! context pages nil event true false)))
-        (when pg? (worker/drain! db))
+        (when queue (worker/drain! db))
         (assert (= (states 0) (finance/check! sources 21)))))))
 
 (defn measure [context rows paired?]
@@ -204,3 +207,25 @@
                                    :else [true false])]
                      (do (println "Mixed" name writes "strict" strict?)
                          (run-profile context schedule name writes strict?))))}))
+
+(def paths
+  ;; label, projected reader, require freshness
+  [["pg-tx" "pg-view" true]
+   ["pg-worker" "pg-view" true]
+   ["rama-view" "rama-view" true]
+   ["pg-early" "pg-view" false]])
+
+(defn three-way [context rows]
+  (let [schedule (plan rows (:batches context))]
+    {:date (str (java.time.Instant/now)) :workload "three-way" :depth 2
+     :events (mapv #(select-keys % [:id :kind]) (:events schedule))
+     ;; Rotate each path through every position for each mix.
+     :results (vec
+                (for [trial (range 4)
+                      writes [1 4 10]
+                      [label reader strict?] (take 4 (drop trial (cycle paths)))]
+                  (do
+                    (println "Trial" (inc trial) label "writes per burst" writes)
+                    (assoc (run-profile (assoc context :transactional? (= label "pg-tx"))
+                                        schedule reader writes strict?)
+                           :engine label :trial (inc trial)))))}))

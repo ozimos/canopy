@@ -4,6 +4,10 @@
 
 A small Clojure app for investigating one read pattern. A user opens an organization chart to depth two. What is the best way to fetch that slice from a Rama cluster? The app compares a PostgreSQL closure query with two access patterns on the same Rama PState.
 
+## Three-way projection experiment
+
+[Recorded results, recovery and fourth-dimension tests](THREE-WAY.md) · [Mixed workloads](https://ozimos.github.io/canopy/#mixed). Choose **three** in the cluster workflow or run `clojure -M:+default:dev -m chart.main bench-three` on a disposable Phase 2 cluster and database.
+
 ## Read-after-write experiment
 
 [Compare acknowledgement modes](https://ozimos.github.io/canopy/#mixed). Choose **strict** in the cluster workflow or run `clojure -M:+default:dev -m chart.main bench-strict` with the Phase 2 cluster and database below. The default **all** includes this paired experiment. Use **mixed** for the earlier protocol alone.
