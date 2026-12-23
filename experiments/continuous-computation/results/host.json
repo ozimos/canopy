@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-23T13:08:13.760500+00:00",
+  "os": "Linux",
+  "arch": "x86_64",
+  "logical_cpus": 12,
+  "ram_gib": 24.0,
+  "java_version": "openjdk version \"25.0.4.1\" 2026-08-18 LTS",
+  "pg_version": "psql (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+  "rama_version": "1.10.0",
+  "rama_topology_config": {
+    "tasks": 8,
+    "threads": 8,
+    "workers": 1,
+    "replication_factor": 1,
+    "worker_heap": "2048m",
+    "worker_direct_memory": "1g"
+  },
+  "pg_config": {
+    "shared_buffers": "256MB",
+    "work_mem": "16MB",
+    "synchronous_commit": "on",
+    "fsync": "on",
+    "wal_level": "replica",
+    "max_connections": 80
+  },
+  "loadavg_end": "8.09 6.77 7.57 1/1041 3698870"
+}
