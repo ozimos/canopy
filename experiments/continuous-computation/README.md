@@ -50,7 +50,7 @@ All arithmetic uses exact 64-bit integer truncation (`quot` / PostgreSQL `bigint
 - `src/cc/recovery.clj` — PG rollback/outbox restart drain & Rama worker kill/restart verification
 - `src/cc/main.clj` — CLI (`verify-pure`, `verify-all`, `bench`, `recovery-pg`, `recovery-rama-*`, `app`)
 - `scripts/` — isolated cluster/PG lifecycle, `run-all.sh`, `run-restart-test.sh`, `sanitize.py`, `summarize.py`
-- `results/` — sanitized raw JSON outputs (`benchmark.json`, `recovery.json`, `complexity.json`, `host.json`)
+- `results/` — sanitized raw JSON outputs (`benchmark.json`, `pg-isolation-rerun.json`, `recovery.json`, `complexity.json`, `host.json`)
 - `REPORT.md` — findings, tables, crossover analysis, caveats, architectural limits, and questions for Rama's author
 
 ## Prerequisites

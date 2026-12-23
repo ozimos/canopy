@@ -62,6 +62,7 @@
         "verify-all"  (do (verify/verify-pure!)
                           (print-json (verify/verify-engines! {})))
         "bench"       (print-json (bench/run-suite! (rest args)))
+        "bench-pg-isolation" (print-json (bench/run-pg-isolation-rerun!))
         "recovery-pg" (print-json (rec/test-pg-recovery!))
         "recovery-rama-seed"   (print-json (rec/seed-rama-recovery! (second args)))
         "recovery-rama-verify" (print-json (rec/verify-rama-recovery! (second args)))

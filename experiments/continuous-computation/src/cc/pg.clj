@@ -195,46 +195,66 @@
    :comp_bins       (pg-arr->vec (:comp_bins r))
    :scenarios       (decode-scenarios (:scenarios_json r))})
 
+(defn- assert-tx-isolation!
+  "Asserts PostgreSQL's active transaction_isolation matches expected string."
+  [tx expected-isolation]
+  (let [row (jdbc/execute-one! tx ["show transaction_isolation"]
+                               {:builder-fn rs/as-unqualified-lower-maps})
+        actual (str (:transaction_isolation row))]
+    (when-not (= expected-isolation actual)
+      (throw (ex-info "Unexpected PostgreSQL transaction_isolation"
+                      {:expected expected-isolation :actual actual})))
+    actual))
+
 (defn read-dashboard
-  "Consistent REPEATABLE READ / READ ONLY snapshot read of a tenant dashboard."
-  [db tenant]
-  (jdbc/with-transaction [tx db {:read-only true}]
-    (let [q #(jdbc/execute! tx % {:builder-fn rs/as-unqualified-lower-maps})
-          ver (long (or (:projected_version (first (q ["select projected_version from tenants where tenant_id=?" tenant]))) 0))
-          sum-row (first (q ["select * from tenant_summary where tenant_id=?" tenant]))
-          b-alerts (q ["select * from budget_alerts where tenant_id=? order by unit_id" tenant])
-          r-alerts (q ["select * from restructure_alerts where tenant_id=? order by manager_id" tenant])
-          root-row (first (q ["select * from unit_intelligence where tenant_id=? and unit_id='u-root'" tenant]))]
-      {:version ver
-       :tenant_summary
-       (when sum-row
-         {:headcount            (long (:headcount sum-row))
-          :openings             (long (:openings sum-row))
-          :base_12m_cost        (long (:base_12m_cost sum-row))
-          :annual_budget        (long (:annual_budget sum-row))
-          :hires_12m            (long (:hires_12m sum-row))
-          :exits_12m            (long (:exits_12m sum-row))
-          :over_budget_units    (long (:over_budget_units sum-row))
-          :restructure_alerts   (long (:restructure_alerts sum-row))
-          :scenario_variance    (into {} (for [[k v] (pg-json->clj (:scenario_variance sum-row))] [k (long v)]))
-          :newly_crossing_units (into {} (for [[k v] (pg-json->clj (:newly_crossing sum-row))] [k (long v)]))})
-       :budget_alerts (into (sorted-map)
-                            (for [a b-alerts]
-                              [(:unit_id a) {:unit_id         (:unit_id a)
-                                             :severity        (:severity a)
-                                             :crossing_m      (when-let [c (:crossing_m a)] (long c))
-                                             :overrun_months  (int (:overrun_months a))
-                                             :base_12m_cost   (long (:base_12m_cost a))
-                                             :annual_budget   (long (:annual_budget a))
-                                             :utilization_bps (long (:utilization_bps a))}]))
-       :restructure_alerts (into (sorted-map)
-                                 (for [a r-alerts]
-                                   [(:manager_id a) {:manager_id     (:manager_id a)
-                                                     :unit_id        (:unit_id a)
-                                                     :direct_reports (long (:direct_reports a))
-                                                     :status         (:status a)
-                                                     :severity       (:severity a)}]))
-       :root_intelligence (when root-row (decode-unit-intel root-row))})))
+  "Reads a tenant dashboard inside a read-only transaction.
+   Defaults to PostgreSQL's default isolation (READ COMMITTED) unless
+   {:isolation :repeatable-read} is passed. Note: next.jdbc 1.3.1118 reads
+   :isolation (not :isolation-level). When :expected-isolation is provided,
+   asserts SHOW transaction_isolation inside the transaction."
+  ([db tenant] (read-dashboard db tenant nil))
+  ([db tenant {:keys [isolation expected-isolation]}]
+   (let [tx-opts (cond-> {:read-only true}
+                   isolation (assoc :isolation isolation))]
+     (jdbc/with-transaction [tx db tx-opts]
+       (when expected-isolation
+         (assert-tx-isolation! tx expected-isolation))
+       (let [q #(jdbc/execute! tx % {:builder-fn rs/as-unqualified-lower-maps})
+             ver (long (or (:projected_version (first (q ["select projected_version from tenants where tenant_id=?" tenant]))) 0))
+             sum-row (first (q ["select * from tenant_summary where tenant_id=?" tenant]))
+             b-alerts (q ["select * from budget_alerts where tenant_id=? order by unit_id" tenant])
+             r-alerts (q ["select * from restructure_alerts where tenant_id=? order by manager_id" tenant])
+             root-row (first (q ["select * from unit_intelligence where tenant_id=? and unit_id='u-root'" tenant]))]
+         {:version ver
+          :tenant_summary
+          (when sum-row
+            {:headcount            (long (:headcount sum-row))
+             :openings             (long (:openings sum-row))
+             :base_12m_cost        (long (:base_12m_cost sum-row))
+             :annual_budget        (long (:annual_budget sum-row))
+             :hires_12m            (long (:hires_12m sum-row))
+             :exits_12m            (long (:exits_12m sum-row))
+             :over_budget_units    (long (:over_budget_units sum-row))
+             :restructure_alerts   (long (:restructure_alerts sum-row))
+             :scenario_variance    (into {} (for [[k v] (pg-json->clj (:scenario_variance sum-row))] [k (long v)]))
+             :newly_crossing_units (into {} (for [[k v] (pg-json->clj (:newly_crossing sum-row))] [k (long v)]))})
+          :budget_alerts (into (sorted-map)
+                               (for [a b-alerts]
+                                 [(:unit_id a) {:unit_id         (:unit_id a)
+                                                :severity        (:severity a)
+                                                :crossing_m      (when-let [c (:crossing_m a)] (long c))
+                                                :overrun_months  (int (:overrun_months a))
+                                                :base_12m_cost   (long (:base_12m_cost a))
+                                                :annual_budget   (long (:annual_budget a))
+                                                :utilization_bps (long (:utilization_bps a))}]))
+          :restructure_alerts (into (sorted-map)
+                                    (for [a r-alerts]
+                                      [(:manager_id a) {:manager_id     (:manager_id a)
+                                                        :unit_id        (:unit_id a)
+                                                        :direct_reports (long (:direct_reports a))
+                                                        :status         (:status a)
+                                                        :severity       (:severity a)}]))
+          :root_intelligence (when root-row (decode-unit-intel root-row))})))))
 
 (defn read-unit-intelligence [db tenant unit-id]
   (let [row (jdbc/execute-one! db ["select * from unit_intelligence where tenant_id=? and unit_id=?" tenant unit-id]
@@ -242,9 +262,11 @@
     (when row (decode-unit-intel row))))
 
 (defn read-snapshot
-  "Returns canonical comparable snapshot matching cc.model/comparable-snapshot."
+  "Returns canonical comparable snapshot matching cc.model/comparable-snapshot.
+   Uses next.jdbc :isolation :repeatable-read and asserts SHOW transaction_isolation."
   [db tenant]
-  (jdbc/with-transaction [tx db {:read-only true :isolation-level :repeatable-read}]
+  (jdbc/with-transaction [tx db {:read-only true :isolation :repeatable-read}]
+    (assert-tx-isolation! tx "repeatable read")
     (let [q #(jdbc/execute! tx % {:builder-fn rs/as-unqualified-lower-maps})
           ver (long (or (:projected_version (first (q ["select projected_version from tenants where tenant_id=?" tenant]))) 0))
           sum-row (first (q ["select * from tenant_summary where tenant_id=?" tenant]))

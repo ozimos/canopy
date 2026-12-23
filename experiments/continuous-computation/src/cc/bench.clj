@@ -416,6 +416,186 @@
          (pg/with-schema exec-rw :pool-size 16)
          (exec-rw nil nil))))))
 
+(defn- check-extended-dashboard-invariants [dash]
+  (let [sum (:tenant_summary dash)
+        root (:root_intelligence dash)]
+    (cond
+      (nil? sum) true
+      (not (check-dashboard-invariants dash)) false
+      (nil? root) false
+      (not= (long (:headcount sum)) (long (:headcount root))) false
+      (not= (long (:openings sum)) (long (:openings root))) false
+      (not= (long (:base_12m_cost sum)) (long (:base_12m_cost root))) false
+      (not= (long (:annual_budget sum)) (long (:annual_budget root))) false
+      :else true)))
+
+(defn run-pg-isolation-rerun!
+  "Reruns the matched concurrent read+write dashboard workload on PostgreSQL 16
+   comparing default READ COMMITTED (control) vs next.jdbc :isolation :repeatable-read.
+   Asserts SHOW transaction_isolation inside EVERY read transaction under test and
+   inside pg/read-snapshot."
+  []
+  (let [run-tag (subs (str (random-uuid)) 0 8)
+        load-before (read-loadavg)
+        t-start (now-ns)
+        scenarios [{:label "hot-single-tenant" :n-tenants 1  :n-writers 4 :n-readers 4 :events-per-tenant 160}
+                   {:label "multi-tenant-16"   :n-tenants 16 :n-writers 4 :n-readers 4 :events-per-tenant 20}]
+        modes ["pg-tx" "pg-async"]
+        iso-specs [{:label "read-committed-default" :isolation nil              :expected "read committed"}
+                   {:label "repeatable-read"        :isolation :repeatable-read :expected "repeatable read"}]
+        ;; Verify read-snapshot actually executes under repeatable read.
+        snapshot-iso-check
+        (pg/with-schema
+          (fn [db _]
+            (let [evs (fx/seed-events "iso-check" 16 4 42)]
+              (doseq [ev evs] (pg/apply-event-tx! db ev))
+              (let [snap (pg/read-snapshot db "iso-check")]
+                {:verified true :version (:version snap) :expected_isolation "repeatable read"})))
+          :pool-size 4)
+        results
+        (vec
+         (for [trial [1 2]
+               {:keys [label n-tenants n-writers n-readers events-per-tenant]} scenarios
+               mode modes
+               {:keys [label] :as iso} (if (odd? trial) iso-specs (reverse iso-specs))]
+           (let [iso-label (:label iso)
+                 scen-label (cond (= n-tenants 1) "hot-single-tenant" :else "multi-tenant-16")
+                 tag (str run-tag "-t" trial "-" scen-label "-" (str/replace mode "-" "") "-" (str/replace iso-label "-" ""))
+                 ds (fx/multi-tenant-dataset n-tenants 48 12 events-per-tenant 555)
+                 seeds-by-t (into {} (for [t (:tenants ds)] [(str tag "-" t) (remap-events tag (get-in ds [:seeds t]))]))
+                 muts-by-t  (into {} (for [t (:tenants ds)] [(str tag "-" t) (remap-events tag (get-in ds [:events t]))]))
+                 tenants (vec (sort (keys seeds-by-t)))
+                 seed-count (count (seeds-by-t (first tenants)))
+                 read-opts {:isolation (:isolation iso)
+                            :expected-isolation (:expected iso)}]
+             (binding [*out* *err*]
+               (println (format "  [pg-iso t=%d] %s / %s / %s" trial scen-label mode iso-label)))
+             (pg/with-schema
+               (fn [db _]
+                 (let [write! (make-writer-fn mode db nil)
+                       worker (when (= mode "pg-async")
+                                (pg/start-outbox-worker! db :batch-size 32 :idle-ms 1))]
+                   (try
+                     (doseq [t tenants ev (seeds-by-t t)] (write! ev))
+                     (wait-caught-up! mode db nil (into {} (for [t tenants] [t seed-count])) 60000)
+                     (let [ack-by-t (into {} (for [t tenants] [t (atom seed-count)]))
+                           all-muts (vec (mapcat muts-by-t tenants))
+                           writer-buckets (mapv (fn [w]
+                                                  (vec (keep-indexed (fn [i ev] (when (= (mod i n-writers) w) ev)) all-muts)))
+                                                (range n-writers))
+                           done? (atom false)
+                           ready (CountDownLatch. (int (+ n-writers n-readers)))
+                           gate (CountDownLatch. 1)
+                           pool (Executors/newFixedThreadPool (int (+ n-writers n-readers)))
+                           writer-futs
+                           (doall
+                            (for [bucket writer-buckets]
+                              (.submit pool
+                                       ^java.util.concurrent.Callable
+                                       (fn []
+                                         (let [lats (java.util.ArrayList.)
+                                               errs (atom 0)]
+                                           (.countDown ready)
+                                           (.await gate)
+                                           (doseq [ev bucket]
+                                             (let [t0 (now-ns)]
+                                               (try
+                                                 (write! ev)
+                                                 (.add lats (ms-since t0))
+                                                 (swap! (ack-by-t (:tenant ev)) inc)
+                                                 (catch Throwable _ (swap! errs inc)))))
+                                           {:lats (vec lats) :errors @errs})))))
+                           reader-futs
+                           (doall
+                            (for [r (range n-readers)]
+                              (.submit pool
+                                       ^java.util.concurrent.Callable
+                                       (fn []
+                                         (let [lats (java.util.ArrayList.)
+                                               lags (java.util.ArrayList.)
+                                               stale (atom 0)
+                                               torn (atom 0)
+                                               ext-torn (atom 0)
+                                               iso-ok (atom 0)
+                                               errs (atom 0)
+                                               idx (atom r)]
+                                           (.countDown ready)
+                                           (.await gate)
+                                           (while (not @done?)
+                                             (let [t (nth tenants (mod (swap! idx inc) n-tenants))
+                                                   req-ver @(ack-by-t t)
+                                                   t0 (now-ns)]
+                                               (try
+                                                 (let [dash (pg/read-dashboard db t read-opts)
+                                                       dt (ms-since t0)
+                                                       obs-ver (long (:version dash))
+                                                       lag (max 0 (- req-ver obs-ver))]
+                                                   (swap! iso-ok inc)
+                                                   (.add lats dt)
+                                                   (.add lags (double lag))
+                                                   (when (< obs-ver req-ver) (swap! stale inc))
+                                                   (when-not (check-dashboard-invariants dash) (swap! torn inc))
+                                                   (when-not (check-extended-dashboard-invariants dash) (swap! ext-torn inc)))
+                                                 (catch Throwable _ (swap! errs inc)))))
+                                           {:lats (vec lats) :lags (vec lags)
+                                            :stale @stale :torn @torn :ext-torn @ext-torn
+                                            :iso-ok @iso-ok :errors @errs})))))]
+                       (.await ready)
+                       (.countDown gate)
+                       (let [w-outs (mapv #(.get ^Future %) writer-futs)
+                             _ (reset! done? true)
+                             r-outs (mapv #(.get ^Future %) reader-futs)
+                             _ (.shutdown pool)
+                             expected-ver (into {} (for [t tenants] [t (+ seed-count (count (muts-by-t t)))]))
+                             catchup-ms (wait-caught-up! mode db nil expected-ver 60000)
+                             total-reads (reduce + (map #(count (:lats %)) r-outs))
+                             iso-ok (reduce + (map :iso-ok r-outs))
+                             stale (reduce + (map :stale r-outs))
+                             torn (reduce + (map :torn r-outs))
+                             ext-torn (reduce + (map :ext-torn r-outs))
+                             r-errs (reduce + (map :errors r-outs))
+                             w-errs (reduce + (map :errors w-outs))]
+                         (when (not= total-reads iso-ok)
+                           (throw (ex-info "Isolation assertion count mismatch"
+                                           {:total total-reads :iso-ok iso-ok})))
+                         {:trial trial
+                          :scenario scen-label
+                          :mode mode
+                          :isolation_mode iso-label
+                          :next_jdbc_isolation_opt (when-let [k (:isolation iso)] (name k))
+                          :expected_pg_isolation (:expected iso)
+                          :isolation_assertions_passed iso-ok
+                          :n_tenants n-tenants
+                          :n_writers n-writers
+                          :n_readers n-readers
+                          :events_per_tenant events-per-tenant
+                          :total_reads total-reads
+                          :stale_reads stale
+                          :stale_pct (if (pos? total-reads)
+                                       (/ (Math/round (* (/ (* 100.0 stale) total-reads) 100.0)) 100.0)
+                                       0.0)
+                          :torn_reads torn
+                          :extended_torn_reads ext-torn
+                          :read_errors r-errs
+                          :write_errors w-errs
+                          :catchup_lag_ms (/ (Math/round (* catchup-ms 100.0)) 100.0)
+                          :read_ms (stats-ms (vec (mapcat :lats r-outs)))
+                          :ack_ms (stats-ms (vec (mapcat :lats w-outs)))
+                          :version_lag (stats-ms (vec (mapcat :lags r-outs)))}))
+                     (finally
+                       (when worker ((:stop! worker)))))))
+               :pool-size 16))))
+        load-after (read-loadavg)]
+    {:workload "pg-isolation-rerun"
+     :date (str (java.time.Instant/now))
+     :elapsed_seconds (/ (Math/round (* (/ (ms-since t-start) 1000.0) 10.0)) 10.0)
+     :loadavg_before load-before
+     :loadavg_after load-after
+     :note "Asserts SHOW transaction_isolation inside every read transaction for both READ COMMITTED control and next.jdbc :isolation :repeatable-read. Matched dataset parameters (n_emp=48, n_req=12, seed=555, n_writers=4, n_readers=4, events_per_tenant=160/20)."
+     :pg_config {:shared_buffers "256MB" :work_mem "16MB" :synchronous_commit "on" :fsync "on" :wal_level "replica" :max_connections 80}
+     :read_snapshot_isolation_check snapshot-iso-check
+     :results results}))
+
 (defn- run-size-scale-bench!
   "Tests whether single-tenant headcount (48 vs 480 employees) impacts incremental update cost."
   [client run-tag]
