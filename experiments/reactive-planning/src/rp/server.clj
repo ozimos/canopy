@@ -260,6 +260,17 @@
                   pid (.pid (java.lang.ProcessHandle/current))]
               (send-json! x 200 (merge sz buckets-sz {:server_pid pid})))
 
+            (= path "/api/admin/bucket-checksum")
+            (let [c (db/q1 db ["select count(*)::bigint as row_count,
+                                       coalesce(sum(emp_count),0)::bigint as emp_sum,
+                                       coalesce(sum(vac_count),0)::bigint as vac_sum,
+                                       coalesce(sum(payroll_local),0)::bigint as payroll_local_sum,
+                                       coalesce(sum(payroll_usd),0)::bigint as payroll_usd_sum,
+                                       coalesce(sum(vac_budget_local),0)::bigint as vac_budget_local_sum,
+                                       coalesce(sum(vac_budget_usd),0)::bigint as vac_budget_usd_sum
+                                  from planning_buckets"])]
+              (send-json! x 200 c))
+
             :else
             (serve-static! x path))
           (catch clojure.lang.ExceptionInfo e

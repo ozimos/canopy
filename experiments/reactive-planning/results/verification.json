@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-23T11:50:31.163Z",
+  "date": "2026-12-23T12:17:44.573Z",
   "tests": {
     "deterministic_parity": {
       "passed": true,
@@ -24,7 +24,7 @@
       "passed": true,
       "writer": "director (Mode C)",
       "observer": "payroll (Mode B)",
-      "end_to_end_propagation_ms": 213
+      "end_to_end_propagation_ms": 219
     },
     "revocation_and_security": {
       "passed": true,
@@ -41,7 +41,7 @@
     "reconnect_reconciliation": {
       "passed": true,
       "missed_edits_reconciled": 8,
-      "reconnect_to_converged_ms": 942,
+      "reconnect_to_converged_ms": 13568,
       "final_version": 9
     },
     "scenario_revalidation": {
@@ -51,6 +51,38 @@
       "budget_guardrail_status": 422,
       "revoked_actor_status": 403,
       "baseline_version_after_rejections": 2
+    },
+    "delayed_row_regression": {
+      "passed": true,
+      "cases": {
+        "mode_b_planning_payroll": {
+          "delayed_shape": "planning_payroll",
+          "injected_delay_ms": 350,
+          "version_seen_ms": 55.4,
+          "shapes_seen_ms": 405.7,
+          "render_converged_ms": 413.7,
+          "version_before_data": true,
+          "premature_gap_ms": 358.3
+        },
+        "mode_c_employee_comp": {
+          "delayed_shape": "employee_comp",
+          "injected_delay_ms": 350,
+          "version_seen_ms": 110.2,
+          "shapes_seen_ms": 404.7,
+          "render_converged_ms": 451.2,
+          "version_before_data": true,
+          "premature_gap_ms": 341
+        }
+      }
+    },
+    "mode_a_skips_projection": {
+      "passed": true,
+      "bucket_checksum_unchanged_on_mode_a": true,
+      "mode_a_snapshot_fresh": true,
+      "mode_b_buckets_updated": true,
+      "payroll_local_before": 646606131,
+      "payroll_local_after_mode_a": 646606131,
+      "payroll_local_after_mode_b": 646608631
     }
   },
   "passed": true,

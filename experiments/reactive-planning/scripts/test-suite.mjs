@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { affectedShapesForEdit, waitForOracleConvergence } from "./convergence.mjs";
 
 const APP_URL = process.env.RP_APP_URL;
 const OUT_FILE = process.env.RP_VERIFY_OUT || path.resolve("results/verification.json");
@@ -539,6 +540,167 @@ async function main() {
       baseline_version_after_rejections: finalHealth.data.version,
     };
     console.log("  PASS (all 4 revalidation cases verified)");
+
+    // -----------------------------------------------------------------------
+    // TEST 6: Delayed Financial Row Regression (Detects Premature Version Confirmation)
+    // -----------------------------------------------------------------------
+    console.log("TEST 6: Delayed-row regression (version heartbeat arrives before financial row)...");
+    await apiJson("/api/admin/reset", { method: "POST" });
+    const delayedEdit = edits.find((e) => e.op === "salary_edit");
+    const delayedOracle = runPythonOracle(fixture, [delayedEdit], {
+      director: usersMap.director,
+      payroll: usersMap.payroll,
+    });
+    const delayMs = 350;
+    const delayedResults = {};
+
+    for (const [label, obsMode, delayedShape] of [
+      ["mode_b_planning_payroll", "B", "planning_payroll"],
+      ["mode_c_employee_comp", "C", "employee_comp"],
+    ]) {
+      await apiJson("/api/admin/reset", { method: "POST" });
+      const ctxW = await browser.newContext();
+      const ctxO = await browser.newContext();
+      const pageW = await ctxW.newPage();
+      const pageO = await ctxO.newPage();
+
+      // Register route BEFORE navigation so even the first live long-poll is intercepted.
+      // Delay ONLY the financial row shape update (model_state heartbeat flows immediately!).
+      let delayedOnce = false;
+      let delayedHit = false;
+      await pageO.route(`**/api/electric/${delayedShape}*`, async (route) => {
+        try {
+          const resp = await route.fetch();
+          const body = await resp.text();
+          if (!delayedOnce && body.includes('"operation":"update"')) {
+            delayedOnce = true;
+            delayedHit = true;
+            await new Promise((r) => setTimeout(r, delayMs));
+          }
+          await route.fulfill({ response: resp, body });
+        } catch {
+          // Ignore long-poll canceled when context closes at end of test case.
+        }
+      });
+
+      await Promise.all([
+        pageW.goto(`${APP_URL}/?mode=B&user=director`),
+        pageO.goto(`${APP_URL}/?mode=${obsMode}&user=payroll`),
+      ]);
+      await Promise.all([waitForReady(pageW, 35000), waitForReady(pageO, 35000)]);
+      await pageO.waitForTimeout(100);
+
+      const baseOps = await pageO.evaluate(() => ({ ...(window.__rp.getState().electric_ops || {}) }));
+      const convP = waitForOracleConvergence(pageO, {
+        mode: obsMode,
+        targetVersion: 2,
+        expected: delayedOracle.payroll,
+        requiredShapes: affectedShapesForEdit(obsMode, delayedEdit.op),
+        baselineOps: baseOps,
+        requireVersion: true,
+        requireShapes: true,
+        timeoutMs: 10000,
+      });
+      await pageW.evaluate((e) => window.__rp.submitEdit(e), delayedEdit);
+      const conv = await convP;
+
+      assert(delayedHit, `[${label}] route interceptor never fired for delayed update!`);
+
+      assert(!conv.timed_out, `[${label}] timed out waiting for delayed row convergence`);
+      assert(conv.state_ok && conv.dom_ok && conv.shapes_ok, `[${label}] did not converge in state/DOM/shapes`);
+      assert(
+        conv.version_before_data === true,
+        `[${label}] failed to detect premature version heartbeat before delayed row (${JSON.stringify(conv)})`
+      );
+      assert(
+        conv.render_converged_ms >= conv.version_seen_ms + 250,
+        `[${label}] declared render done too early: version=${conv.version_seen_ms}ms render=${conv.render_converged_ms}ms`
+      );
+      delayedResults[label] = {
+        delayed_shape: delayedShape,
+        injected_delay_ms: delayMs,
+        version_seen_ms: conv.version_seen_ms,
+        shapes_seen_ms: conv.shapes_seen_ms,
+        render_converged_ms: conv.render_converged_ms,
+        version_before_data: conv.version_before_data,
+        premature_gap_ms: Number((conv.render_converged_ms - conv.version_seen_ms).toFixed(2)),
+      };
+      await pageO.unrouteAll({ behavior: "ignoreErrors" });
+      await ctxW.close();
+      await ctxO.close();
+    }
+    report.tests.delayed_row_regression = {
+      passed: true,
+      cases: delayedResults,
+    };
+    console.log(
+      `  PASS (B gap=${delayedResults.mode_b_planning_payroll.premature_gap_ms}ms, ` +
+        `C gap=${delayedResults.mode_c_employee_comp.premature_gap_ms}ms)`
+    );
+
+    // -----------------------------------------------------------------------
+    // TEST 7: Verify Mode A Actually Skips planning_buckets Maintenance
+    // -----------------------------------------------------------------------
+    console.log("TEST 7: Verify Mode A skips planning_buckets maintenance vs Mode B...");
+    await apiJson("/api/admin/reset", { method: "POST" });
+    const { data: csBefore } = await apiJson("/api/admin/bucket-checksum");
+    const { data: dirTokA } = await apiJson("/api/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: "director" }),
+    });
+    const salEditA = edits.find((e) => e.op === "salary_edit");
+    const resA = await apiJson("/api/edit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-RP-Token": dirTokA.token },
+      body: JSON.stringify({ mode: "A", edit: salEditA }),
+    });
+    assert(resA.ok, "Mode A edit failed");
+    const { data: csAfterA } = await apiJson("/api/admin/bucket-checksum");
+    assert(
+      csBefore.payroll_usd_sum === csAfterA.payroll_usd_sum &&
+        csBefore.payroll_local_sum === csAfterA.payroll_local_sum &&
+        csBefore.row_count === csAfterA.row_count,
+      `Mode A unexpectedly mutated planning_buckets! before=${JSON.stringify(csBefore)} after=${JSON.stringify(csAfterA)}`
+    );
+    // Confirm Mode A live read DOES see the edit even though planning_buckets is stale
+    const { data: snapA } = await apiJson("/api/snapshot/a", {
+      headers: { "X-RP-Token": dirTokA.token },
+    });
+    const { data: snapBStale } = await apiJson("/api/snapshot/b", {
+      headers: { "X-RP-Token": dirTokA.token },
+    });
+    const oracleAfterA = runPythonOracle(fixture, [salEditA], { director: usersMap.director });
+    assert(
+      snapA.totals.visible_payroll_usd === oracleAfterA.director.totals.visible_payroll_usd,
+      "Mode A snapshot did not reflect Mode A edit"
+    );
+    assert(
+      snapBStale.totals.visible_payroll_usd !== oracleAfterA.director.totals.visible_payroll_usd,
+      "Mode B buckets unexpectedly reflected Mode A edit!"
+    );
+    // Rebuild, apply same edit via Mode B, and verify planning_buckets updates atomically
+    await apiJson("/api/admin/reset", { method: "POST" });
+    await apiJson("/api/edit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-RP-Token": dirTokA.token },
+      body: JSON.stringify({ mode: "B", edit: salEditA }),
+    });
+    const { data: csAfterB } = await apiJson("/api/admin/bucket-checksum");
+    assert(
+      csAfterB.payroll_local_sum !== csBefore.payroll_local_sum,
+      "Mode B failed to update planning_buckets!"
+    );
+    report.tests.mode_a_skips_projection = {
+      passed: true,
+      bucket_checksum_unchanged_on_mode_a: true,
+      mode_a_snapshot_fresh: true,
+      mode_b_buckets_updated: true,
+      payroll_local_before: csBefore.payroll_local_sum,
+      payroll_local_after_mode_a: csAfterA.payroll_local_sum,
+      payroll_local_after_mode_b: csAfterB.payroll_local_sum,
+    };
+    console.log("  PASS (Mode A leaves planning_buckets untouched; Mode B updates atomically)");
 
     report.passed = true;
     fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });

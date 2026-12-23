@@ -1,128 +1,145 @@
-# Reactive Financial Planning · Experiment Report
+# Reactive Financial Planning · Experiment Report (Revision 2)
 
 > **Scope & integrity:** Public MIT Canopy experiment using only original code and synthetic data. No proprietary material, local paths, hostnames, IP addresses, or credentials are recorded in tracked artifacts. Timed measurements were serialized with `flock /tmp/canopy-experiment-benchmark.lock` alongside a concurrent experiment on the same host; host load is reported below. Measured data and hypotheses are separated explicitly.
+
+## What Changed in Revision 2
+
+Following review of PR #3, the harness and report were tightened to eliminate premature version-only timing claims:
+
+1. **Oracle-verified state + DOM convergence for every timed edit:** Both the writer and remote observer (`payroll`) now verify **every** KPI (`[data-kpi]`), department cell (`[data-dept] [data-field]`), `by_currency`, and `by_quarter` value against an independent Python oracle series (`scripts/oracle.py` with `series: true`) AND verify delivery of authorized affected ElectricSQL shapes (`scripts/convergence.mjs`).
+2. **Version heartbeat separated from true render convergence:** Records `version_seen_ms`, `shapes_seen_ms`, `render_converged_ms`, `version_before_data_count`, `convergence_timeouts`, and `oracle_state_or_dom_mismatches` separately for writer and observer.
+3. **Delayed-row regression test (Test 6):** Injects a 350 ms delay on `planning_payroll` (Mode B) and `employee_comp` (Mode C) while letting `model_state` flow immediately, proving premature version-only checks are rejected until real rows converge in state + DOM.
+4. **Verified Mode A skips projection maintenance (Test 7) + isolated write-cost microbenchmark:** Programmatically asserts `planning_buckets` checksum stays unchanged on Mode A writes (while Mode A snapshots see the edit and Mode B updates `planning_buckets` atomically), and adds 3 alternating isolated A-vs-B write trials (`72` writes per mode, zero browser/ElectricSQL fan-out).
+5. **Distinguished Mode D preview from Mode D approval:** Reports uncommitted local staging (`D-preview`: 0 DB writes, 0 bytes wire, observer unchanged) separately from atomic transactional batch commit (`D-approve`: 23 deltas, server revalidation, and remote observer oracle-verified convergence).
+6. **Three real bugs caught & fixed during tightening:**
+   - Mode A DOM currency label rendered keyword prefix `:USD:81,600` instead of `USD:81,600` (fixed with `(name c)` in `src-cljs/rp/app.cljs`).
+   - Mode D local preview lacked `hiring_plan_update` and suffered a `$1 USD` rounding drift on `CAD` `salary_edit` because `to_usd(old + delta, r) ≠ to_usd(old, r) + to_usd(delta, r)` when both round half-up (fixed by computing `to_usd(new, new_rate) - to_usd(old, old_rate)` when `old_salary` is known).
+   - Mode C `payroll` observer waited on unauthorized `vacancies`/`vacancy_comp` shapes (`403`) on hiring edits; `affectedShapesForEdit` now intersects required shapes with the viewer's actual grants, and DOM convergence checks are gated by `:render-rev` so polling does not starve Mode C's main thread.
+
+---
 
 ## Executive Summary
 
 Across an 8,000-employee, 2,000-vacancy, 5-department, 5-currency financial planning model running on real **PostgreSQL 16.15**, **ElectricSQL 1.8.1**, a **Clojure 1.12.6** HTTP server + authenticated Shape Proxy, a **ClojureScript** browser app (`shadow-cljs 3.7.1` + `@electric-sql/client 1.5.28`), and headless **Chromium**:
 
-- **Best overall live collaborative baseline:** **Mode B (synchronous transactional projections)**. It beat Mode A by **33% on edit input-to-render** (36.3 vs 54.4 ms p50), **32% on remote viewer propagation** (38.4 vs 56.6 ms p50), and **49% on incremental payload** (3,881 vs 7,647 B p50), while adding zero write-latency penalty (server tx p50 **3.67 ms** vs **4.02 ms** for A) and maintaining a tiny **120 KB / 309-row** `planning_buckets` table in PostgreSQL.
-- **Best for sandbox planning / what-if workflows:** **Mode D (PostgreSQL baseline + local scenario deltas)**. It matched Mode B's modest **224 KB** initial load (vs **6.5 MB** for C), rendered every local delta in **26.3 ms p50** (mostly the 2× `requestAnimationFrame` measurement floor) with **0 bytes** of incremental wire traffic, and committed a full **23-delta batch atomically** with server-side transactional revalidation in **29.8 ms** (26.1 ms server time, 26.8 KB).
-- **Lowest initial footprint:** **Mode A (PostgreSQL on-demand SQL)**. Only **15.1 KB** initial payload and **5.73 MB** browser JS heap, at the cost of an extra read round-trip and 2× larger per-edit refresh payload.
-- **Highest cost in this implementation:** **Mode C (authorized browser-side ClojureScript full rollup over normalized shapes)**. Syncing raw normalized tables required **6.49 MB** initial payload (**29× Mode B**, **429× Mode A**), **32.5 MB** JS heap, and **70.0 ms p50** input-to-render because every edit re-folded all 10,000 rows in the browser (details and untested optimization hypothesis below).
-- **Security & correctness:** All **19/19** deterministic edit checks matched an independent Python oracle bit-for-bit across all 4 modes and 6 personas. Live revocation delivered **0 hidden pay bytes** across all inspected post-revocation responses (`staff`: 12 responses, `partner` after revoke: 17 responses), rejected stale-epoch proxy requests with `409`, rejected revoked requests and client `where`/`table` override attempts with `403`, and reconciled **8 missed edits** after disconnect in **942 ms**.
+- **Premature version heartbeats are real and common:** In this run, `model_state.version` arrived **before** state+DOM converged on **19/20 writer & 20/20 observer** edits in Mode A (gap **28.0 ms** writer / **14.1 ms** observer), **2/20 writer & 6/20 observer** edits in Mode B (gap **4.1 ms** writer / **6.7 ms** observer), **3/20 observer** edits in Mode C (gap **50.3 ms**), and on **Mode D batch approval** (`43.2 ms` heartbeat vs `106.4 ms` observer state+DOM convergence — **63.2 ms** gap).
+- **Best overall live collaborative baseline:** **Mode B (synchronous transactional projections)**. Fastest true oracle-verified convergence for both writer (**29.3 ms p50**, vs 44.4 ms A and 385.3 ms C) and remote observer (**24.2 ms p50**, vs 25.0 ms A and 214.4 ms C), **49% smaller** incremental payloads than A (3,880 vs 7,647 B p50), and modest **224 KB** initial load.
+- **Best for sandbox / what-if planning:** **Mode D**. Uncommitted **D-preview** rendered locally in **10.9 ms p50** (0 bytes wire, 0 DB writes, observer untouched). Atomic **D-approve** committed all **23 deltas** with full server transactional revalidation in **24.8 ms** client-to-ack (**21.72 ms** server tx, **26.9 KB**), with remote observer state+DOM convergence in **106.4 ms**.
+- **Lowest initial footprint:** **Mode A (on-demand SQL)** — **15.1 KB** initial payload and **7.47 MB** JS heap, at the cost of a second HTTP round-trip on every version bump.
+- **Highest cost in this un-indexed implementation:** **Mode C (browser-side ClojureScript full rollup)** — **6,493.9 KB** initial load, **64.42 MB** JS heap, **179.5 ms p50** optimistic local render, and **385.3 ms p50** authoritative ElectricSQL convergence (with `0` timeouts and `0` oracle mismatches).
+- **Pure PostgreSQL write cost (isolated A vs B):** Across 3 alternating trials × 24 edits with zero browser/ElectricSQL fan-out, **A = 3.339 ms p50 (3.555 ms mean)** vs **B = 3.313 ms p50 (3.556 ms mean)** — indistinguishable within `fsync`/WAL commit noise on this 309-row summary table.
 
 ---
 
-## Measured Benchmark Results
+## Measured Benchmark Results (Revision 2)
 
-Raw sanitized samples: [`results/raw-bench.json`](results/raw-bench.json) · Summary: [`results/summary.json`](results/summary.json) · Run date: `2026-12-23T11:51:26Z`
+Raw sanitized samples: [`results/raw-bench.json`](results/raw-bench.json) · Summary: [`results/summary.json`](results/summary.json) · Run date: `2026-12-23T12:17:22Z`
 
 ### Environment & Host Load (Measured)
 
 | Metric | Value |
 |---|---|
 | Logical CPUs | 12 |
-| RAM (total / free start / free end) | 24,576 MB / 16,408 MB / 15,233 MB |
-| Host load average (start → end) | `1m: 4.03 → 3.51`, `5m: 2.34 → 2.31`, `15m: 1.42 → 1.43` |
+| RAM (total / free start / free end) | 24,576 MB / 15,307 MB / 14,994 MB |
+| Host load average (start → end) | `1m: 7.62 → 6.69`, `5m: 16.41 → 15.34`, `15m: 16.02 → 15.68` |
 | Platform / arch | `linux` / `x64` |
 | Serialization lock | `flock /tmp/canopy-experiment-benchmark.lock` |
 | Fixture size | 8,000 employees, 2,000 vacancies, 5 departments, 5 currencies (`USD`, `EUR`, `GBP`, `CAD`, `JPY`) |
 | PostgreSQL database size | 11.17 MB total; `planning_buckets` = **120 KB (309 rows)** |
-| Edits per mode | 3 warmups + 20 measured (deterministic mix of `salary_edit`, `transfer`, `hiring_plan_add`, `hiring_plan_update`, `budget_edit`) |
+| Timed browser edits per mode | 3 warmups + 20 measured (deterministic mix across all 5 edit ops) |
 
-> Note: Elevated host load (`~3.5–4.0` on 12 CPUs) reflects concurrent background activity on the shared machine; the lock serialized the timed benchmark run itself, not unrelated host processes.
+> Note: Elevated host load (`1m: 7.62 → 6.69`, `5m: 16.41 → 15.34`) reflects concurrent background activity on the shared machine; the lock serialized the timed benchmark run itself, not unrelated host processes.
 
-### Latency, Payload, Memory, and Consistency (Measured)
+### Main Browser Convergence Table (Oracle-Verified State + DOM, Measured)
 
-| Mode | Init Load (ms) | Init Payload (KB) | API Reqs (init) | I2R p50 / p95 (ms) | Ack p50 / p95 (ms) | Server Tx p50 / p95 (ms) | Remote p50 / p95 (ms) | Incr Payload p50 (B) | Browser JS Heap (MB) | Server RSS (MB) | Electric RSS (MB) | Stale / Inconsistent |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **A** · PG on-demand SQL | 171 | **15.1** | 10 | 54.4 / 55.6 | 6.0 / 6.4 | 4.02 / 4.35 | 56.65 / 57.70 | 7,647 | **5.73** | 349.6 | 331.8 | 0 / 0 |
-| **B** · PG sync projection | **162** | 224.0 | 14 | 36.3 / 37.5 | **5.5 / 6.3** | **3.67 / 4.46** | **38.37 / 39.54** | 3,881 | 12.46 | 469.8 | 327.7 | 0 / 0 |
-| **C** · Browser CLJS rollup | 586 | 6,493.9 | 18 | 70.0 / 74.7 | 40.5 / 42.5 | 10.16 / 11.03 | 98.76 / 122.55 | 3,306 | 32.50 | 514.0 | 325.5 | 0 / 0 |
-| **D** · PG baseline + local deltas | 195 | 224.0 | 14 | **26.3 / 26.5** | n/a (local) | n/a (local) | n/a (local) | **0** | 10.14 | 545.6 | 334.4 | 0 / 0 |
+| Mode | Init Load (ms) | Init KB | W.Opt p50 | W.Ver p50 | W.Conv p50 / p95 (ms) | W `v<data` / TO / MM | Ack p50 (ms) | Srv Tx p50 (ms) | Rem.Ver p50 | Rem.Conv p50 / p95 (ms) | R `v<data` / TO / MM | Incr B p50 | JS Heap (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A** · PG on-demand SQL | 176 | **15.1** | n/a | 16.4 | 44.4 / 45.1 | 19 / 0 / 0 | **5.4** | **3.45** | 10.9 | 25.0 / 25.9 | 20 / 0 / 0 | 7,647 | **7.47** |
+| **B** · PG sync projection | **153** | 224.0 | n/a | 25.2 | **29.3 / 44.3** | 2 / 0 / 0 | 5.6 | 3.88 | 17.5 | **24.2 / 41.3** | 6 / 0 / 0 | 3,880 | 10.77 |
+| **C** · Browser CLJS rollup | 571 | 6,493.9 | 179.5 | 327.4 | 385.3 / 395.8 | 0 / 0 / 0 | 120.3 | 10.37 | 164.1 | 214.4 / 273.3 | 3 / 0 / 0 | **3,309** | 64.42 |
+| **D-preview** · local deltas | 157 | 224.0 | n/a | n/a | **10.9 / 11.7** | 0 / 0 / 0 | n/a | n/a | n/a | n/a | n/a | **0** | 9.33 |
 
-- Every mode passed `final_totals_match_pg_a: true` at the end of its edit loop.
-- **Mode D batch approval (measured):** submitting all **23 staged deltas** (3 warmups + 20 measured) to `POST /api/scenario/approve` with transactional server revalidation took **29.8 ms** client-to-ack (**26.15 ms** server time, **26,764 B** wire payload).
-- **Server RSS note:** modes ran sequentially inside one JVM process (`A → B → C → D`), so `server_rss_mb` grew monotonically across phases (`349.6 → 469.8 → 514.0 → 545.6 MB`) due to JVM heap warmup/retention and does **not** isolate per-mode steady-state server memory.
+Legend: `W.Opt` = Mode C optimistic local state+DOM match · `W.Ver` / `Rem.Ver` = `model_state.version >= targetV` heartbeat · `W.Conv` / `Rem.Conv` = full oracle-verified state + DOM + authorized affected shapes match · `v<data` = edits where version heartbeat arrived before state/DOM/shapes matched oracle · `TO` = convergence timeouts (15 s limit) · `MM` = oracle state/DOM mismatches.
+
+- Notice **A's writer vs observer convergence** (`44.4 ms` vs `25.0 ms`): the writer tab waits for its own `POST /api/edit` + ElectricSQL `model_state` + `/api/snapshot/a` round-trip, while the observer starts its timer when `obsPage` receives the trigger in parallel with the write request.
+- **Mode C `W.Opt` vs `W.Conv`:** Writer optimistic state+DOM matched the oracle at **179.5 ms p50**, while authoritative ElectricSQL convergence (`version` + affected normalized shapes + oracle state+DOM) completed at **385.3 ms p50**.
+- **Mode C `srv_p50` (10.37 ms) vs `ack_p50` (120.3 ms):** Server transaction cost remained ~10 ms (with `p95 = 86.44 ms` under load), while client main-thread work from the un-indexed 10k-row `rollup-normalized` fold + full `innerHTML = ""` DOM rebuild stretched browser `ack_p50` to **120.3 ms** and grew JS heap to **64.42 MB**.
+- **Mode D preview vs approval (separated explicitly):**
+  - **D-preview (uncommitted local staging):** `db_version_unchanged_during_preview: true`, `observer_version_unchanged_during_preview: true`, `deltas_staged: 23`, `local_preview_render_ms` p50/p95 = **10.9 / 11.7 ms**, `incremental_payload_bytes` p50 = **0 B**, **0 timeouts**, **0 oracle mismatches**.
+  - **D-approve (atomic transactional revalidation & commit of 23 deltas):** `client_ack_ms = 24.8 ms`, `server_tx_ms = 21.721 ms`, `wire_bytes = 26,916 B`, `observer_version_seen_ms = 43.2 ms`, `observer_shapes_seen_ms = 88.4 ms`, `observer_render_converged_ms = 106.4 ms`, `observer_version_before_data: true`, `observer_timed_out: false`, `observer_state_and_dom_match_oracle: true`.
+- **Server & ElectricSQL RSS (measured):** Single sequential JVM (`A: 344.5 → B: 466.3 → C: 507.2 → D: 508.7 MB`) and single ElectricSQL node (`A: 317.7 → B: 321.4 → C: 330.3 → D: 336.1 MB`). Because modes shared one JVM/ElectricSQL process sequentially, RSS growth does not isolate per-mode steady-state memory.
+
+### Isolated A vs B Write-Cost Microbenchmark (Measured)
+
+3 alternating trials (`A→B`, `B→A`, `A→B`) × 24 edits per trial (**72 writes per mode**), direct `POST /api/edit` with zero browsers and zero ElectricSQL shape long-polls:
+
+| Mode | Projection Maintenance | Trials `buckets_unchanged` | Tx p50 (ms) | Tx p95 (ms) | Tx Mean (ms) | `salary_edit` p50 | `transfer` p50 | `hiring_plan_add` p50 | `hiring_plan_update` p50 | `budget_edit` p50 |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **A** | Skipped (`skip-projection=true`) | `true, true, true` | 3.339 | 4.403 | 3.555 | 3.330 | 3.337 | 3.275 | 3.285 | 3.374 |
+| **B** | Atomic `planning_buckets` delta | `false, false, false` | 3.313 | 4.256 | 3.556 | 3.321 | 3.425 | 3.334 | 3.250 | 3.201 |
+
+**Interpretation:** Trial 1 (`A=3.992 / B=4.090 ms`) showed cold-JVM/PG warmup; Trials 2–3 (`B=3.267 / A=3.255 ms` and `A=3.269 / B=3.271 ms`) converged tightly. On a 309-row summary table with single-writer sequential commits, PostgreSQL transaction commit / WAL `fsync` + `model_state` + `edit_log` dominate write latency (~3.3 ms), masking the sub-0.1 ms cost of upserting 1–2 bucket rows. In an earlier high-load run (`load_1m ~59`), single-trial jitter swung B up by ~0.5 ms — confirming that per-write A-vs-B differences under ~0.5 ms should be treated as noise unless measured with sustained multi-writer contention or larger bucket cardinality.
 
 ---
 
 ## Verification Evidence (Measured)
 
-Raw sanitized test report: [`results/verification.json`](results/verification.json) · Run date: `2026-12-23T11:50:31Z`
+Raw sanitized test report: [`results/verification.json`](results/verification.json)
 
-| Test Suite | Result | Key Measured Evidence |
-|---|---|---|
-| Clojure unit tests (`test/rp/core_test.clj`) | **PASS** | 4 tests, 22 assertions, 0 failures (exact FX rounding, Canopy `chart.access/allowed?` reuse, SQL clause injection rejection, oracle rollup) |
-| **1. Deterministic edit parity vs independent Python oracle** | **PASS** | **19/19 checks** across Modes `A`, `B`, `C` × 6 users (`director`, `partner`, `payroll`, `recruiter`, `staff`, `planner_df`) + Mode `D` (all 4 op kinds, DB version unchanged) |
-| **2. Two-user live collaboration (ElectricSQL)** | **PASS** | Writer `director` (Mode C) → observer `payroll` (Mode B) live propagation in **213 ms** (exact oracle match on both browsers) |
-| **3. Live revocation & zero hidden pay wire audit** | **PASS** | `staff` initial load: **0 leaks** across 12 inspected wire responses. `partner`: saw canary salary before revoke (`true`), cleared from store & DOM after revoke (`false`), **0 hidden pay leaks** across 17 post-revocation responses. Stale epoch proxy status: **`409`**. Revoked `employee_comp` status: **`403`**. Client `where`/`table` override attempt: **`403`**. |
-| **4. Offline / reconnect & reconciliation** | **PASS** | Disconnected browser stayed at `v1` during 8 concurrent edits; reconnected and converged to `v9` matching Python oracle in **942 ms**. |
-| **5. Sandbox scenario server revalidation (Mode D)** | **PASS** | Happy approval: **`200`** (oracle match). Stale `base_version`: **`409 stale_base`**. Budget guardrail breach: **`422 budget_exceeded`**. Revoked mid-draft actor: **`403`**. Baseline stayed at `v2` after all 3 rejections. |
-
-### Real Protocol Bug Caught & Fixed During Testing
-
-During Test 2, ElectricSQL 1.8 delivered `operation: "update"` messages containing **only primary key + changed columns** (partial row deltas), not full rows. Replacing the cached map on `"update"` wiped untouched columns (`unit_id`, `job_track`, `job_level`, `currency`, `quarter`). Changing `"update"` in [`src-cljs/rp/app.cljs`](src-cljs/rp/app.cljs) to `merge` into existing rows fixed all shapes immediately and passed full parity against the Python oracle.
+- **Clojure unit tests (`test/rp/core_test.clj`):** 4 tests, 22 assertions, 0 failures.
+- **Test 1 — Deterministic edit parity vs independent Python oracle:** **19/19 checks** across Modes `A`, `B`, `C`, `D` and 6 users (`director`, `partner`, `payroll`, `recruiter`, `staff`, `planner_df`).
+- **Test 2 — Two-user live collaboration (ElectricSQL):** **PASS** (`director` Mode C → `payroll` Mode B, **219 ms** end-to-end, exact oracle match).
+- **Test 3 — Live revocation & zero hidden pay wire audit:** **PASS** — `0` hidden pay leaks for `staff` initial load and `partner` post-revocation responses; `409` on stale epoch, `403` on revoked access and client `where`/`table` overrides.
+- **Test 4 — Offline / reconnect & reconciliation:** **PASS** — reconciled all 8 missed edits to `v9` matching the Python oracle in **13,568 ms** *(note: reconnect timing is sensitive to shared-host load; earlier runs measured `920–964 ms` under light load and `178 s` during a `load_1m ≈ 59` spike)*.
+- **Test 5 — Sandbox scenario server revalidation (Mode D):** **PASS** (`200` happy approval, `409 stale_base`, `422 budget_exceeded`, `403` revoked mid-draft actor; baseline remained at `v2`).
+- **Test 6 — Delayed-row regression (detects premature heartbeat):** **PASS** — injecting a 350 ms delay on the live financial shape update while letting `model_state` flow immediately triggered `version_before_data: true` on **both** Mode B (`planning_payroll`: `version_seen=55.4 ms`, `shapes_seen=405.7 ms`, `render_converged=413.7 ms`, gap **358.3 ms**) and Mode C (`employee_comp`: `version_seen=110.2 ms`, `shapes_seen=404.7 ms`, `render_converged=451.2 ms`, gap **341.0 ms**).
+- **Test 7 — Mode A skips `planning_buckets` maintenance:** **PASS** — Mode A `salary_edit` left `planning_buckets` checksum completely unchanged (`646,606,131 → 646,606,131`) while Mode A snapshot reflected the edit and Mode B snapshot remained stale; applying the same edit in Mode B updated `planning_buckets` atomically (`646,606,131 → 646,608,631`).
 
 ---
 
 ## Implementation Complexity (Measured SLOC)
 
-Non-blank, non-comment line counts from the measured run:
-
 | File | SLOC | Role |
 |---|---:|---|
 | `resources/schema.sql` | 173 | Normalized tables, split comp/roster tables, `planning_buckets`, exact integer `to_usd()`, `planning_facts_v`, `replica identity full` |
-| `src/rp/core.clj` | 242 | Exact FX math, deterministic fixture (reusing `chart.fixture`), ABAC SQL builder (reusing `chart.access/allowed?`) |
-| `src/rp/db.clj` | 550 | Mode A SQL, Mode B transactional delta projection, edit commit, policy updates, transactional scenario revalidation |
-| `src/rp/proxy.clj` | 187 | Authenticated ElectricSQL Shape Proxy, epoch checks, in-flight long-poll cancellation, response-boundary recheck |
-| `src/rp/server.clj` | 278 | HTTP server, sessions, SSE policy invalidation, multi-origin loopback proxy listeners, admin endpoints |
-| `src-cljs/rp/app.cljs` | 1,140 | Interactive UI + ElectricSQL `ShapeStream` client + rollup engines for A, B, C, D + revocation purge + harness hooks |
-| **Total** | **2,570** | Entire self-contained experiment |
-
-**Qualitative complexity by architecture:**
-- **A** is simplest to reason about on the backend (no projection table or delta logic), requiring only a version heartbeat and read-only SQL aggregation.
-- **B** adds modest, localized SQL complexity (`apply-bucket-delta!` inside the write transaction, same pattern as Canopy's `chart.worker/transactional!`) and avoids worker queues, receipts, and replay pipelines.
-- **C** carries the highest operational complexity: 8 concurrent shapes (requiring HTTP/2 in production or multi-origin loopback locally to avoid Chromium's 6-connection HTTP/1.1 cap), full-table initial sync, client-side ABAC defense-in-depth, and partial-update merge semantics.
-- **D** layers compact local scenario deltas + transactional server revalidation onto B, keeping both payload and write contention low until approval.
+| `src/rp/core.clj` | 242 | Exact FX math, deterministic fixture (`chart.fixture`), ABAC SQL builder (`chart.access/allowed?`) |
+| `src/rp/db.clj` | 550 | Mode A SQL, Mode B transactional delta projection, edit commit, policy updates, scenario revalidation |
+| `src/rp/proxy.clj` | 187 | Authenticated ElectricSQL Shape Proxy, epoch checks, long-poll cancellation, response-boundary recheck |
+| `src/rp/server.clj` | 288 | HTTP server, sessions, SSE policy invalidation, loopback proxy origins, checksum/admin endpoints |
+| `src-cljs/rp/app.cljs` | 1,216 | Interactive UI, ElectricSQL `ShapeStream` client, Modes A/B/C/D, exact FX deltas, revocation purge |
+| **Total** | **2,656** | Entire self-contained experiment |
 
 ---
 
 ## Measured Facts vs Hypotheses
 
 ### Measured Facts
-1. Synchronous bucket maintenance in Mode B did **not** hurt write latency relative to Mode A (`3.67 ms` vs `4.02 ms` p50 server time) on this single-writer workload.
-2. Mode C transferred **6.49 MB** on initial load (8k employees + 2k vacancies + comp shapes) vs **224 KB** for Mode B/D and **15.1 KB** for Mode A.
-3. Mode C's `confirm_ms` p50 jumped to **40.5 ms** (vs `5.5 ms` in B) while its `server_ms` p50 was **10.16 ms** (bimodal: ~4.4 ms for `budget_edit`, ~10.2 ms for row+bucket edits). The remaining ~30 ms gap sits on the client side while JS executes during the submit flow.
-4. Mode D's local edit `input_to_render_ms` clustered tightly at **25.8–26.5 ms** (p50 **26.3 ms**) despite zero network I/O because the harness awaits two `requestAnimationFrame` callbacks in headless Chromium.
+1. Version heartbeats routinely arrive before full state+DOM convergence (`19/20` writer & `20/20` observer in A; `2/20` & `6/20` in B; `3/20` observer in C; and D-approve observer `43.2 ms` vs `106.4 ms`).
+2. Mode A truly skips `planning_buckets` maintenance (`buckets_unchanged: true` across all 3 isolated trials and Test 7).
+3. Under isolated sequential writes (`72` per mode), Mode A and Mode B commit latencies are virtually identical (`3.555 ms` vs `3.556 ms` mean).
+4. Naive delta FX conversion (`to_usd(delta, r)`) drifts by `$1 USD` on non-additive half-up rounding boundaries (e.g., `CAD` `rate_micro = 735000`); computing `to_usd(new, new_rate) - to_usd(old, old_rate)` restores bit-for-bit oracle parity.
+5. Mode C's un-indexed full-table fold + full DOM rebuild dominates client latency (`W.Opt = 179.5 ms`, `Ack = 120.3 ms`, `W.Conv = 385.3 ms`, JS heap `64.42 MB`).
 
 ### Hypotheses (Not Tested in This Run)
-1. **Incremental Mode C rollup:** Replacing Mode C's full 10,000-row `rollup-normalized` fold and full `innerHTML = ""` re-render with an incremental bucket index and keyed DOM updates would likely reduce Mode C's `input_to_render_ms` and client-side `confirm_ms` stall dramatically. Initial **6.49 MB** payload and raw-table JS heap overhead would remain unless rows were paginated or filtered.
-2. **Mode C `server_ms` gap (~10 ms vs ~3.7 ms in B):** Likely caused by ElectricSQL fan-out and WAL/shape processing across 16 concurrent long-poll streams (8 writer + 8 observer) plus larger `replica identity full` updates under host load `~4.0`, rather than SQL execution cost alone. Isolating PG write cost with observer streams paused would test this directly.
-3. **Production HTTP/2:** Running behind TLS + HTTP/2 would eliminate the need for multiple loopback proxy origins in Mode C and reduce connection overhead.
+1. Replacing Mode C's full 10k-row fold and `innerHTML = ""` rebuild with an incremental bucket index and keyed DOM diffing would likely reduce Mode C's client latency and heap churn substantially, though initial **6.49 MB** raw sync payload would remain without filtering/pagination.
+2. Under multi-writer contention or high-cardinality projections (tens of thousands of bucket rows instead of 309), synchronous `planning_buckets` upserts in Mode B would likely exhibit measurable write amplification relative to Mode A.
+3. TLS + HTTP/2 in production would remove the need for multiple loopback proxy origins in Mode C.
 
 ---
 
 ## Caveats & Disclosed Gaps
 
-1. **Single-machine loopback deployment:** PostgreSQL, ElectricSQL, Clojure server, and Chromium all ran on one host. Real WAN/LAN RTT would amplify Mode A's extra round-trip on edit and Mode C's 6.5 MB initial load penalty, while making Mode D's zero-network local deltas even more advantageous.
-2. **ElectricSQL multi-shape ordering:** `model_state`, `planning_headcount`, and `planning_payroll` are separate shapes. In Mode B benchmarks, readiness triggered on `model_state.version >= targetV`; Test 2 explicitly verified exact oracle equality on the observer (`payroll` totals), but brief cross-shape tearing (a few milliseconds between heartbeat and bucket row arrival) is possible in multi-shape ElectricSQL setups unless a single combined shape or version-stamped rows are used.
-3. **Mode D local delta metadata:** To avoid downloading 8,000 employee rows in Mode D, local preview deltas for `salary_edit` and `transfer` carry target metadata (`unit_id`, `job_track`, `job_level`, `currency`). The **server approval endpoint strictly ignores client-supplied metadata** and revalidates every delta against authoritative PostgreSQL rows. In a production UI, selecting an employee to edit would fetch that single entity's authorized metadata lazily on demand.
-4. **Mode C un-indexed rollup:** As disclosed above, Mode C folds the full normalized store on render rather than maintaining an incremental client-side bucket index. Results measure this straightforward baseline, not the fastest possible ClojureScript engine.
-5. **Uncompressed payload bytes:** `encodedDataLength` reflects uncompressed HTTP/1.1 loopback responses (no gzip/brotli). With HTTP compression, Mode C's 6.49 MB JSON snapshot would shrink significantly, though CPU parsing and JS heap memory remain higher than B/D.
-6. **Concurrent host load & single trial:** Timed runs executed once per mode (20 edits after 3 warmups) with host `load_1m = 3.51–4.03`. Small differences (e.g., `3.67 ms` vs `4.02 ms`) should not be over-interpreted without repeated trials on an idle machine.
-7. **Policy & auth boundaries:** Session tokens are in-memory UUIDs for this synthetic local demo. Revocation checks run against PostgreSQL on every Shape Proxy request and recheck `policy_epoch` before emitting upstream bytes, plus cancel in-flight polls. Production deployments should additionally enforce HTTP/2, persistent session storage, TLS, CSRF protection, and database-level RLS as defense-in-depth.
-8. **Scope limits:** Did not test concurrent multi-writer conflicts on the same employee row beyond `stale_base` optimistic concurrency, FX rate edits under live multi-user race conditions (FX edits are implemented in `core.clj`, `db.clj`, `oracle.clj`, and `oracle.py`, not timed in the edit loop), mobile/low-memory browsers, or crash recovery during mid-replication ElectricSQL restarts.
-9. **No external CDN / proprietary assets:** All JS/CSS assets are built locally; no proprietary material was referenced.
+1. **Shared-host load:** Even under `flock`, external host load was elevated (`load_1m = 7.62 → 6.69`; earlier transient spike up to `59.2`). Repeat on an idle host for tight micro-latency comparisons.
+2. **Single-machine loopback & uncompressed HTTP/1.1:** WAN latency would amplify Mode A's refetch round-trip and Mode C's 6.49 MB initial snapshot, while HTTP gzip/brotli would shrink Mode C's wire bytes (not its parse/heap cost).
+3. **Mode D preview metadata:** Self-contained preview deltas include old/new entity metadata (`old_salary`, `old_usd_salary`, `unit_id`, `job_track`, `job_level`, `currency`) so Mode D avoids syncing 8k/2k raw rows and avoids half-up FX rounding drift. **Server approval (`POST /api/scenario/approve`) strictly ignores client metadata** and revalidates every delta against authoritative PostgreSQL rows.
+4. **Sequential JVM/ElectricSQL RSS:** Process RSS grew monotonically across modes run inside the same JVM/ElectricSQL instances; it does not isolate per-mode steady-state memory.
+5. **Scope limits:** Single writer in timed loops; no FX-rate-edit live race benchmark; no ElectricSQL crash/restart recovery mid-stream; in-memory UUID session tokens for this synthetic local demo only.
 
 ---
 
 ## Conclusions
 
-For collaborative financial planning backed by PostgreSQL and ElectricSQL:
-
-- **Default to B (synchronous transactional projections)** for live shared baseline views. You get sub-40 ms live collaboration, small initial payloads (~224 KB), modest browser memory, exact consistency with zero background worker queues, and clean column/row authorization via an authenticated Shape Proxy.
-- **Layer D (local scenario deltas + transactional server revalidation)** on top of B for interactive planning, sandbox edits, and bulk approval workflows. It keeps drafts instantaneous and conflict-safe without exposing raw compensation tables or polluting baseline projections.
-- **Use A (on-demand SQL)** when minimizing initial client footprint and server projection code matters more than per-edit latency or incremental wire efficiency.
-- **Reserve C (full normalized client-side sync)** for offline-first workflows requiring arbitrary ad-hoc row-level computation over the full authorized dataset—and invest in **incremental client-side indexes, HTTP compression, HTTP/2, and strict row/column proxy authorization** from day one.
+- **Use B** as the default live collaborative architecture: best true oracle-verified convergence (writer **29.3 ms**, observer **24.2 ms** p50), 224 KB initial load, ~10.8 MB JS heap, 49% smaller incremental payloads than A, and negligible write overhead on low-cardinality projections.
+- **Layer D** on top of B for sandbox planning and bulk edits: **10.9 ms p50** zero-network local previews with exact non-additive FX math, cleanly separated from **24.8 ms** atomic transactional batch approval (23 deltas, server revalidated).
+- **Use A** when minimizing initial payload (**15.1 KB**) and backend projection state matters most.
+- **Reserve C** for offline-first row-level analysis over full authorized datasets — and pair it with incremental client-side indexes, keyed DOM rendering, compression, HTTP/2, and strict proxy-enforced row/column authorization.

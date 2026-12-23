@@ -68,6 +68,8 @@
          :policy-epoch 0
          :online true
          :sync-ready {}         ;; shape-name -> bool
+         :electric-ops {}       ;; shape-name -> count of insert/update/delete msgs received
+         :render-rev 0          ;; bumped after each DOM render so observers avoid polling full rollups unnecessarily
          :revocation-count 0
          :last-error nil
          :last-metrics {}
@@ -127,6 +129,7 @@
           :snapshot-a nil
           :snapshot-b nil
           :sync-ready {}
+          :electric-ops {}
           :scenario {:id "scn-local-1"
                      :title "Sandbox Plan"
                      :base-version nil
@@ -340,13 +343,25 @@
                        uid (or (:unit_id d) (:unit_id emp))
                        track (or (:job_track d) (:job_track emp))
                        grade (parse-int-or (or (:job_level d) (:job_level emp)) 0)
-                       ccy (or (:new_currency d) (:currency d) (:currency comp-row) "USD")
-                       rate (get fx-rates ccy 1000000)
+                       old-ccy (or (:currency d) (:currency comp-row) "USD")
+                       new-ccy (or (:new_currency d) old-ccy)
+                       old-rate (get fx-rates old-ccy 1000000)
+                       new-rate (get fx-rates new-ccy 1000000)
+                       old-sal (when (or (some? (:old_salary d)) comp-row)
+                                 (parse-int-or (or (:old_salary d) (:base_salary comp-row)) 0))
                        delta-local (if (some? (:delta_salary d))
                                      (parse-int-or (:delta_salary d) 0)
-                                     (- (parse-int-or (:new_salary d) 0)
-                                        (parse-int-or (or (:old_salary d) (:base_salary comp-row)) 0)))
-                       delta-usd (to-usd delta-local rate)
+                                     (- (parse-int-or (:new_salary d) 0) (or old-sal 0)))
+                       new-sal (if (some? (:new_salary d))
+                                 (parse-int-or (:new_salary d) 0)
+                                 (+ (or old-sal 0) delta-local))
+                       ;; Exact non-additive FX rounding: to_usd(new) - to_usd(old) when old_salary is known.
+                       old-usd (if (some? (:old_usd_salary d))
+                                 (parse-int-or (:old_usd_salary d) 0)
+                                 (when (some? old-sal) (to-usd old-sal old-rate)))
+                       delta-usd (if (some? old-usd)
+                                   (- (to-usd new-sal new-rate) old-usd)
+                                   (to-usd delta-local new-rate))
                        attrs (when (and uid track (pos? grade))
                                {:team (get unit-names uid)
                                 :track track
@@ -354,22 +369,36 @@
                    (if (and attrs (allowed? grants "pay" attrs) (contains? ds uid))
                      (update ds uid
                              (fn [dept]
-                               (-> dept
-                                   (update :visible_payroll_usd + delta-usd)
-                                   (update-in [:by_currency ccy] (fnil + 0) delta-local))))
+                               (if (and (some? old-sal) (not= old-ccy new-ccy))
+                                 (-> dept
+                                     (update :visible_payroll_usd + delta-usd)
+                                     (update-in [:by_currency old-ccy] (fnil - 0) old-sal)
+                                     (update-in [:by_currency new-ccy] (fnil + 0) new-sal))
+                                 (-> dept
+                                     (update :visible_payroll_usd + delta-usd)
+                                     (update-in [:by_currency new-ccy] (fnil + 0) delta-local)))))
                      ds))
 
                  "budget_edit"
                  (let [uid (:unit_id d)
                        q (:quarter d)
                        b (get-in st [:dept-budgets (str uid "|" q)])
-                       ccy (or (:currency b) "USD")
+                       ccy (or (:currency d) (:currency b) "USD")
                        rate (get fx-rates ccy 1000000)
+                       old-b (when (or (some? (:old_budget d)) b)
+                               (parse-int-or (or (:old_budget d) (:budget_local b)) 0))
                        delta-local (if (some? (:delta_budget d))
                                      (parse-int-or (:delta_budget d) 0)
-                                     (- (parse-int-or (:new_budget d) 0)
-                                        (parse-int-or (:budget_local b) 0)))
-                       delta-usd (to-usd delta-local rate)]
+                                     (- (parse-int-or (:new_budget d) 0) (or old-b 0)))
+                       new-b (if (some? (:new_budget d))
+                               (parse-int-or (:new_budget d) 0)
+                               (+ (or old-b 0) delta-local))
+                       old-usd (if (some? (:old_budget_usd d))
+                                 (parse-int-or (:old_budget_usd d) 0)
+                                 (when (some? old-b) (to-usd old-b rate)))
+                       delta-usd (if (some? old-usd)
+                                   (- (to-usd new-b rate) old-usd)
+                                   (to-usd delta-local rate))]
                    (if (and (contains? pay-units uid) (contains? ds uid))
                      (update ds uid
                              (fn [dept]
@@ -399,6 +428,48 @@
                                               (update-in [:by_quarter q :vac_budget_usd] + usd)
                                               (update-in [:by_currency ccy] (fnil + 0) sal)))))
                      ds))
+
+                 "hiring_plan_update"
+                 (let [rid (:entity_id d)
+                       v (get-in st [:vacancies rid])
+                       vc (get-in st [:vacancy-comp rid])
+                       old-uid (or (:old_unit_id d) (:unit_id v))
+                       new-uid (or (:new_unit_id d) old-uid)
+                       old-q (or (:old_quarter d) (:hire_quarter v))
+                       new-q (or (:new_quarter d) old-q)
+                       track (or (:job_track d) (:job_track v))
+                       grade (parse-int-or (or (:job_level d) (:job_level v)) 0)
+                       old-ccy (or (:old_currency d) (:currency vc) "USD")
+                       new-ccy (or (:new_currency d) old-ccy)
+                       old-sal (parse-int-or (or (:old_salary d) (:base_salary vc)) 0)
+                       new-sal (parse-int-or (if (some? (:new_salary d)) (:new_salary d) old-sal) 0)
+                       old-usd (if (some? (:old_usd_salary d))
+                                 (parse-int-or (:old_usd_salary d) 0)
+                                 (to-usd old-sal (get fx-rates old-ccy 1000000)))
+                       new-usd (to-usd new-sal (get fx-rates new-ccy 1000000))
+                       old-attrs {:team (get unit-names old-uid) :track track :grade grade}
+                       new-attrs {:team (get unit-names new-uid) :track track :grade grade}
+                       can-open-old? (allowed? grants "open" old-attrs)
+                       can-pay-old? (and can-open-old? (allowed? grants "pay" old-attrs))
+                       can-open-new? (allowed? grants "open" new-attrs)
+                       can-pay-new? (and can-open-new? (allowed? grants "pay" new-attrs))]
+                   (-> ds
+                       (cond-> (and can-open-old? (contains? ds old-uid))
+                         (update old-uid (fn [dept]
+                                           (cond-> (-> dept
+                                                       (update :vac_count dec)
+                                                       (update-in [:by_quarter old-q :vac_count] dec))
+                                             can-pay-old? (-> (update :visible_vac_budget_usd - old-usd)
+                                                              (update-in [:by_quarter old-q :vac_budget_usd] - old-usd)
+                                                              (update-in [:by_currency old-ccy] (fnil - 0) old-sal))))))
+                       (cond-> (and can-open-new? (contains? ds new-uid))
+                         (update new-uid (fn [dept]
+                                           (cond-> (-> dept
+                                                       (update :vac_count inc)
+                                                       (update-in [:by_quarter new-q :vac_count] inc))
+                                             can-pay-new? (-> (update :visible_vac_budget_usd + new-usd)
+                                                              (update-in [:by_quarter new-q :vac_budget_usd] + new-usd)
+                                                              (update-in [:by_currency new-ccy] (fnil + 0) new-sal))))))))
 
                  "transfer"
                  (let [eid (:entity_id d)
@@ -506,7 +577,8 @@
 
                     op
                     (let [row (js->clj (.-value msg) :keywordize-keys true)
-                          k (key-fn row)]
+                          k (key-fn row)
+                          s (update-in s [:electric-ops shape-name] (fnil inc 0))]
                       (when (= shape-name "model_state")
                         (reset! batch {:version (when (contains? row :version) (parse-int-or (:version row) 0))
                                        :policy_epoch (when (contains? row :policy_epoch) (parse-int-or (:policy_epoch row) 0))}))
@@ -974,13 +1046,14 @@
 
         kpis
         (h :div {:class "kpis"}
-           (h :div {:class "kpi"} (h :div {:class "label"} "Employees") (h :div {:class "value"} (str (:emp_count totals))))
-           (h :div {:class "kpi"} (h :div {:class "label"} "Visible Vacancies") (h :div {:class "value"} (str (:vac_count totals))))
-           (h :div {:class "kpi"} (h :div {:class "label"} "Visible Payroll (USD)") (h :div {:class "value"} (fmt-usd (:visible_payroll_usd totals))))
-           (h :div {:class "kpi"} (h :div {:class "label"} "Vacancy Budget (USD)") (h :div {:class "value"} (fmt-usd (:visible_vac_budget_usd totals))))
-           (h :div {:class "kpi"} (h :div {:class "label"} "Total Budget (USD)") (h :div {:class "value"} (fmt-usd (:budget_usd totals))))
+           (h :div {:class "kpi"} (h :div {:class "label"} "Employees") (h :div {:class "value" :data-kpi "emp_count"} (str (:emp_count totals))))
+           (h :div {:class "kpi"} (h :div {:class "label"} "Visible Vacancies") (h :div {:class "value" :data-kpi "vac_count"} (str (:vac_count totals))))
+           (h :div {:class "kpi"} (h :div {:class "label"} "Visible Payroll (USD)") (h :div {:class "value" :data-kpi "visible_payroll_usd"} (fmt-usd (:visible_payroll_usd totals))))
+           (h :div {:class "kpi"} (h :div {:class "label"} "Vacancy Budget (USD)") (h :div {:class "value" :data-kpi "visible_vac_budget_usd"} (fmt-usd (:visible_vac_budget_usd totals))))
+           (h :div {:class "kpi"} (h :div {:class "label"} "Total Budget (USD)") (h :div {:class "value" :data-kpi "budget_usd"} (fmt-usd (:budget_usd totals))))
            (h :div {:class "kpi"} (h :div {:class "label"} "Variance (USD)")
-              (h :div {:class (str "value " (if (neg? (:variance_usd totals)) "neg" "pos"))}
+              (h :div {:class (str "value " (if (neg? (:variance_usd totals)) "neg" "pos"))
+                       :data-kpi "variance_usd"}
                  (fmt-usd (:variance_usd totals)))))
 
         dept-table
@@ -1003,19 +1076,20 @@
                     (h :th {} "Currencies")))
               (h :tbody {}
                  (for [d depts]
-                   (h :tr {}
+                   (h :tr {:data-dept (:unit_id d)}
                       (h :td {} (:name d))
-                      (h :td {:class "num"} (str (:emp_count d)))
-                      (h :td {:class "num"} (str (:vac_count d)))
-                      (h :td {:class "num"} (fmt-usd (:visible_payroll_usd d)))
-                      (h :td {:class "num"} (fmt-usd (:visible_vac_budget_usd d)))
-                      (h :td {:class "num"} (fmt-usd (:budget_usd d)))
-                      (h :td {:class (str "num " (if (neg? (:variance_usd d)) "neg" "pos"))}
+                      (h :td {:class "num" :data-field "emp_count"} (str (:emp_count d)))
+                      (h :td {:class "num" :data-field "vac_count"} (str (:vac_count d)))
+                      (h :td {:class "num" :data-field "visible_payroll_usd"} (fmt-usd (:visible_payroll_usd d)))
+                      (h :td {:class "num" :data-field "visible_vac_budget_usd"} (fmt-usd (:visible_vac_budget_usd d)))
+                      (h :td {:class "num" :data-field "budget_usd"} (fmt-usd (:budget_usd d)))
+                      (h :td {:class (str "num " (if (neg? (:variance_usd d)) "neg" "pos"))
+                              :data-field "variance_usd"}
                          (fmt-usd (:variance_usd d)))
-                      (h :td {:class "mono muted"}
+                      (h :td {:class "mono muted" :data-field "by_currency"}
                          (if (empty? (:by_currency d)) "—"
-                             (str/join " · " (map (fn [[c v]] (str c ":" (.toLocaleString v "en-US")))
-                                                  (:by_currency d))))))))))
+                             (str/join " · " (map (fn [[c v]] (str (name c) ":" (.toLocaleString v "en-US")))
+                                                  (sort-by (comp name first) (:by_currency d)))))))))))
 
         editor
         (let [f (:form st)]
@@ -1091,7 +1165,8 @@
     (.appendChild root (h :main {} status-bar kpis
                           (h :div {:class "grid-2"}
                              dept-table
-                             (h :div {} editor logs-card))))))
+                             (h :div {} editor logs-card))))
+    (swap! state update :render-rev (fnil inc 0))))
 
 ;; ---------------------------------------------------------------------------
 ;; Test / Benchmark Harness API on window.__rp
@@ -1112,6 +1187,9 @@
                                      :status (:status st)
                                      :ready (ready?)
                                      :version (:model-version st)
+                                     :snapshot_a_version (when-let [sa (:snapshot-a st)] (parse-int-or (:version sa) 0))
+                                     :electric_ops (:electric-ops st)
+                                     :render_rev (or (:render-rev st) 0)
                                      :policy_epoch (:policy_epoch (:session st))
                                      :revocation_count (:revocation-count st)
                                      :user_id (:user_id (:session st))

@@ -191,12 +191,19 @@ class OracleModel:
 def main():
     payload = json.load(sys.stdin)
     model = OracleModel(payload["fixture"])
-    for edit in payload.get("edits", []):
-        model.apply_edit(edit)
-    out = {}
-    for uid, grants in payload["users"].items():
-        out[uid] = model.evaluate(grants)
-    json.dump(out, sys.stdout)
+    users = payload["users"]
+    if payload.get("series"):
+        # Emit [state_after_0_edits, state_after_1_edit, ..., state_after_N_edits]
+        series = [{uid: model.evaluate(grants) for uid, grants in users.items()}]
+        for edit in payload.get("edits", []):
+            model.apply_edit(edit)
+            series.append({uid: model.evaluate(grants) for uid, grants in users.items()})
+        json.dump(series, sys.stdout)
+    else:
+        for edit in payload.get("edits", []):
+            model.apply_edit(edit)
+        out = {uid: model.evaluate(grants) for uid, grants in users.items()}
+        json.dump(out, sys.stdout)
 
 
 if __name__ == "__main__":

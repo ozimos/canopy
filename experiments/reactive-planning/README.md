@@ -76,6 +76,6 @@ python3 scripts/summarize.py
 - `src-cljs/rp/app.cljs` — interactive ClojureScript SPA for Modes A, B, C, and D
 - `public/` — `index.html`, `style.css` (compiled `public/js/` is gitignored)
 - `test/rp/core_test.clj` — fast unit tests
-- `scripts/` — `setup-electric.sh`, `stack.py`, `oracle.py` (independent Python oracle), `test-suite.mjs`, `run-bench.mjs`, `summarize.py`
+- `scripts/` — `setup-electric.sh`, `stack.py`, `oracle.py` (independent Python oracle with `--series` support), `convergence.mjs` (oracle-verified state + DOM + shape convergence), `test-suite.mjs` (7 tests including delayed-row regression & Mode A skip-projection check), `run-bench.mjs`, `summarize.py`
 - `results/` — sanitized `verification.json`, `raw-bench.json`, and `summary.json`
 - `REPORT.md` — full findings, tables, caveats, and conclusions
