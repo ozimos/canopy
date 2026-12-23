@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-23T11:50:31.163Z",
+  "tests": {
+    "deterministic_parity": {
+      "passed": true,
+      "checks": 19,
+      "modes_verified": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "users_verified": [
+        "director",
+        "partner",
+        "payroll",
+        "recruiter",
+        "staff",
+        "planner_df"
+      ],
+      "note": "Mode D stages self-contained local deltas over the bucket baseline (avoiding syncing 8k/2k raw rows); server approval ignores client metadata and revalidates against authoritative PostgreSQL rows."
+    },
+    "two_user_collaboration": {
+      "passed": true,
+      "writer": "director (Mode C)",
+      "observer": "payroll (Mode B)",
+      "end_to_end_propagation_ms": 213
+    },
+    "revocation_and_security": {
+      "passed": true,
+      "staff_initial_wire_leaks": 0,
+      "staff_wire_responses_inspected": 12,
+      "partner_saw_canary_before_revoke": true,
+      "partner_store_has_canary_after_revoke": false,
+      "partner_post_revoke_wire_leaks": 0,
+      "partner_post_revoke_responses_inspected": 17,
+      "stale_epoch_proxy_status": 409,
+      "revoked_proxy_status": 403,
+      "client_where_override_status": 403
+    },
+    "reconnect_reconciliation": {
+      "passed": true,
+      "missed_edits_reconciled": 8,
+      "reconnect_to_converged_ms": 942,
+      "final_version": 9
+    },
+    "scenario_revalidation": {
+      "passed": true,
+      "happy_status": 200,
+      "stale_base_status": 409,
+      "budget_guardrail_status": 422,
+      "revoked_actor_status": 403,
+      "baseline_version_after_rejections": 2
+    }
+  },
+  "passed": true,
+  "fixture": {
+    "employees": 8000,
+    "vacancies": 2000,
+    "currencies": 5,
+    "departments": 5,
+    "deterministic_edits": 16
+  }
+}

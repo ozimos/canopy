@@ -1,0 +1,20 @@
+{
+  "name": "canopy-reactive-planning",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "license": "MIT",
+  "scripts": {
+    "build": "shadow-cljs release app",
+    "watch": "shadow-cljs watch app",
+    "test:e2e": "node scripts/test-suite.mjs",
+    "bench": "node scripts/run-bench.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/client": "1.5.28"
+  },
+  "devDependencies": {
+    "playwright-core": "1.63.0",
+    "shadow-cljs": "3.7.1"
+  }
+}
