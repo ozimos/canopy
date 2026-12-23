@@ -87,3 +87,7 @@ python3 scripts/summarize.py results/benchmark.json
 ```
 
 All timed runs serialize on `flock /tmp/canopy-experiment-benchmark.lock`.
+
+## Dedicated microbatch follow-up
+
+See [microbatch/README.md](microbatch/README.md), [microbatch/PROTOCOL.md](microbatch/PROTOCOL.md), and [microbatch/REPORT.md](microbatch/REPORT.md) for the sustained open-loop Rama 1.10.0 microbatch experiment comparing 13-PState vs. consolidated 2-PState layouts, verified dynamic options vs. defaults, Rama streaming controls, and PostgreSQL 16 (`pg-tx` and tenant-sharded `pg-async` with `SHOW transaction_isolation` asserted).
