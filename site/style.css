@@ -104,3 +104,4 @@ footer{border-top:1px solid var(--stroke);padding:20px 0}
 #paired .line{margin-top:24px}
 #paired td{white-space:nowrap}
 #guarantee{padding:12px 16px;border-left:3px solid var(--green);background:#edf5f1}
+#definition{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf5f1;padding:16px;border-radius:8px}

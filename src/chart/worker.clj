@@ -13,14 +13,17 @@
         from " source " f join reporting_closure c on c.descendant_id=f.owner
         where c.ancestor_id < ? and c.valid_to is null group by 1,2,3,4"))
 
-(defn setup! [db]
-  (doseq [sql ["create view facts as
+(def facts-sql
+  "create view facts as
                  select employee_id as id, employee_id as owner, name team, job_track track,
                  job_level grade, 1 n, 0 vacancies, base_salary payroll, 0 budget
                  from employments join org_units using(unit_id) where status='active'
                  union all select request_id, reporting_manager, name, job_track, job_level,
                  0, 1, 0, base_salary from headcount_requests join org_units using(unit_id)
-                 where status='approved'"
+                 where status='approved'")
+
+(defn setup! [db]
+  (doseq [sql [facts-sql
                "create table pending as select * from facts"
                "create table buckets (ancestor_id text, team text, track text, grade bigint,
                 n bigint, vacancies bigint, payroll bigint, budget bigint,

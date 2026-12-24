@@ -1,5 +1,8 @@
 """Package only the static viewer, synthetic export and validated run data."""
 import json
+import sys
+sys.dont_write_bytecode = True
+from declarative import summarize
 import math
 import shutil
 from pathlib import Path
@@ -10,6 +13,7 @@ if out.exists():
 shutil.copytree('site', out)
 (out / 'runs').mkdir()
 mixed = []
+projections = []
 
 def validate_mixed(run):
     assert run['depth'] == 2 and len(run['events']) == 100
@@ -54,6 +58,10 @@ def validate_mixed(run):
 index = []
 for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.json')]:
     run = json.loads(path.read_text())
+    if run.get('workload') == 'declarative':
+        projections.append(dict(file=path.name, date=run['date'], rows=summarize(run)))
+        shutil.copyfile(path, out / 'runs' / path.name)
+        continue
     if run.get('workload') in ('mixed', 'paired', 'three-way'):
         validate_mixed(run)
         shutil.copyfile(path, out / 'runs' / path.name)
@@ -82,3 +90,4 @@ for path in [*sorted(Path('runs').glob('*.json'), reverse=True), Path('example.j
 index.sort(key=lambda item: item['date'], reverse=True)
 (out / 'index.json').write_text(json.dumps(index))
 (out / 'mixed.json').write_text(json.dumps(sorted(mixed, key=lambda x: x['date'], reverse=True)))
+(out / 'projections.json').write_text(json.dumps(sorted(projections, key=lambda x: x['date'], reverse=True)))
