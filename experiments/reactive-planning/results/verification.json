@@ -1,0 +1,96 @@
+{
+  "date": "2026-12-23T12:17:44.573Z",
+  "tests": {
+    "deterministic_parity": {
+      "passed": true,
+      "checks": 19,
+      "modes_verified": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "users_verified": [
+        "director",
+        "partner",
+        "payroll",
+        "recruiter",
+        "staff",
+        "planner_df"
+      ],
+      "note": "Mode D stages self-contained local deltas over the bucket baseline (avoiding syncing 8k/2k raw rows); server approval ignores client metadata and revalidates against authoritative PostgreSQL rows."
+    },
+    "two_user_collaboration": {
+      "passed": true,
+      "writer": "director (Mode C)",
+      "observer": "payroll (Mode B)",
+      "end_to_end_propagation_ms": 219
+    },
+    "revocation_and_security": {
+      "passed": true,
+      "staff_initial_wire_leaks": 0,
+      "staff_wire_responses_inspected": 12,
+      "partner_saw_canary_before_revoke": true,
+      "partner_store_has_canary_after_revoke": false,
+      "partner_post_revoke_wire_leaks": 0,
+      "partner_post_revoke_responses_inspected": 17,
+      "stale_epoch_proxy_status": 409,
+      "revoked_proxy_status": 403,
+      "client_where_override_status": 403
+    },
+    "reconnect_reconciliation": {
+      "passed": true,
+      "missed_edits_reconciled": 8,
+      "reconnect_to_converged_ms": 13568,
+      "final_version": 9
+    },
+    "scenario_revalidation": {
+      "passed": true,
+      "happy_status": 200,
+      "stale_base_status": 409,
+      "budget_guardrail_status": 422,
+      "revoked_actor_status": 403,
+      "baseline_version_after_rejections": 2
+    },
+    "delayed_row_regression": {
+      "passed": true,
+      "cases": {
+        "mode_b_planning_payroll": {
+          "delayed_shape": "planning_payroll",
+          "injected_delay_ms": 350,
+          "version_seen_ms": 55.4,
+          "shapes_seen_ms": 405.7,
+          "render_converged_ms": 413.7,
+          "version_before_data": true,
+          "premature_gap_ms": 358.3
+        },
+        "mode_c_employee_comp": {
+          "delayed_shape": "employee_comp",
+          "injected_delay_ms": 350,
+          "version_seen_ms": 110.2,
+          "shapes_seen_ms": 404.7,
+          "render_converged_ms": 451.2,
+          "version_before_data": true,
+          "premature_gap_ms": 341
+        }
+      }
+    },
+    "mode_a_skips_projection": {
+      "passed": true,
+      "bucket_checksum_unchanged_on_mode_a": true,
+      "mode_a_snapshot_fresh": true,
+      "mode_b_buckets_updated": true,
+      "payroll_local_before": 646606131,
+      "payroll_local_after_mode_a": 646606131,
+      "payroll_local_after_mode_b": 646608631
+    }
+  },
+  "passed": true,
+  "fixture": {
+    "employees": 8000,
+    "vacancies": 2000,
+    "currencies": 5,
+    "departments": 5,
+    "deterministic_edits": 16
+  }
+}

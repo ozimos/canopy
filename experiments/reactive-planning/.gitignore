@@ -1,0 +1,9 @@
+node_modules/
+target/
+.shadow-cljs/
+.cpcache/
+public/js/
+__pycache__/
+*.pyc
+*.log
+

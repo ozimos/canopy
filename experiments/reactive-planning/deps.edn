@@ -1,0 +1,7 @@
+{:paths ["src" "resources" "../../src"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.6"}
+        com.zaxxer/HikariCP {:mvn/version "5.1.0"}
+        org.postgresql/postgresql {:mvn/version "42.7.4"}
+        com.github.seancorfield/next.jdbc {:mvn/version "1.3.1118"}
+        metosin/jsonista {:mvn/version "0.3.14"}}
+ :aliases {:test {:extra-paths ["test"]}}}
