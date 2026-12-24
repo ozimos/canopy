@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "kind": "mb-13p",
+  "events": 86,
+  "duplicates": 10,
+  "version": 86,
+  "effective_options": {
+    "module": "mb.module/Mb13P",
+    "state": "RUNNING",
+    "dynamic_options": "#rpl.rama.distributed.types.InputDynamicOptions{:module nil, :topology nil, :pstate nil, :depot nil}",
+    "microbatch_stats": {
+      "current_microbatch_id": 6,
+      "raw": "MicrobatchTopologyStats(currentMicrobatchId:6)"
+    }
+  }
+}

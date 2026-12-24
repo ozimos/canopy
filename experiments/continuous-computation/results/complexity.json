@@ -1,0 +1,47 @@
+{
+  "shared_model": {
+    "total_lines": 686,
+    "non_blank_non_comment": 631
+  },
+  "reference_oracle": {
+    "total_lines": 201,
+    "non_blank_non_comment": 186
+  },
+  "pg_schema_plpgsql": {
+    "total_lines": 987,
+    "non_blank_non_comment": 901
+  },
+  "pg_adapter": {
+    "total_lines": 295,
+    "non_blank_non_comment": 273
+  },
+  "rama_module": {
+    "total_lines": 429,
+    "non_blank_non_comment": 395
+  },
+  "rama_client": {
+    "total_lines": 71,
+    "non_blank_non_comment": 61
+  },
+  "fixture": {
+    "total_lines": 206,
+    "non_blank_non_comment": 181
+  },
+  "verify": {
+    "total_lines": 210,
+    "non_blank_non_comment": 181
+  },
+  "bench": {
+    "total_lines": 521,
+    "non_blank_non_comment": 482
+  },
+  "recovery": {
+    "total_lines": 152,
+    "non_blank_non_comment": 132
+  },
+  "totals": {
+    "pg_engine_only": 1174,
+    "rama_engine_only": 456,
+    "shared_model": 631
+  }
+}

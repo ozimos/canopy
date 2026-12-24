@@ -1,0 +1,13 @@
+{
+  "status": "ok",
+  "kind": "stream-cons",
+  "events": 86,
+  "duplicates": 10,
+  "version": 86,
+  "effective_options": {
+    "module": "mb.module/StreamCons",
+    "state": "RUNNING",
+    "dynamic_options": "#rpl.rama.distributed.types.InputDynamicOptions{:module nil, :topology nil, :pstate nil, :depot nil}",
+    "microbatch_stats": null
+  }
+}

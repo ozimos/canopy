@@ -1,0 +1,161 @@
+{
+  "applied_rate_ops_s": 60.05,
+  "max_in_flight": 256,
+  "append_rate_ops_s": 60.05,
+  "pg_workers": null,
+  "write_errors": 0,
+  "pg_isolation_assertions": null,
+  "strict_raw_ms": null,
+  "traffic": "hot-1",
+  "admitted": 1200,
+  "steady_s_actual": 19.98,
+  "admitted_rate_ops_s": 60.05,
+  "append_e2e_ms": {
+    "n": 1200,
+    "p50": 73.245,
+    "p95": 113.453,
+    "p99": 130.116,
+    "mean": 72.705,
+    "max": 159.053
+  },
+  "warmup_s": 10,
+  "applied_vis_ms": {
+    "n": 1200,
+    "p50": 558.221,
+    "p95": 720.751,
+    "p99": 771.563,
+    "mean": 559.972,
+    "max": 848.335
+  },
+  "applied_completed": 1200,
+  "mode": "mb-cons-tuned",
+  "final_steady_backlog": 25,
+  "n_tenants": 1,
+  "missing_after_drain": 0,
+  "verification_mode": "version-and-invariants",
+  "torn_reads": 0,
+  "append_ack_ms": {
+    "n": 1200,
+    "p50": 73.153,
+    "p95": 113.377,
+    "p99": 130.035,
+    "mean": 72.619,
+    "max": 158.971
+  },
+  "read_errors": 0,
+  "offered_rate_ops_s": 60.0,
+  "duplicate_replay_noop": true,
+  "shed": 0,
+  "sched_jitter_ms": {
+    "n": 1200,
+    "p50": 0.082,
+    "p95": 0.105,
+    "p99": 0.141,
+    "mean": 0.085,
+    "max": 0.313
+  },
+  "total_reads": 3330,
+  "buckets": [
+    {
+      "append_p95_ms": 107.644,
+      "loadavg_1m": 7.9,
+      "admitted": 302,
+      "elapsed_s": 5.01,
+      "applied_p95_ms": 696.071,
+      "read_p95_ms": 59.129,
+      "cpu_pct": 6.26,
+      "rss_mb": 4114.99,
+      "shed": 0,
+      "scheduled": 302,
+      "append_done": 298,
+      "backlog": 24,
+      "applied_done": 278
+    },
+    {
+      "append_p95_ms": 115.339,
+      "loadavg_1m": 7.58,
+      "admitted": 300,
+      "elapsed_s": 10.02,
+      "applied_p95_ms": 728.718,
+      "read_p95_ms": 62.033,
+      "cpu_pct": 5.79,
+      "rss_mb": 4116.72,
+      "shed": 0,
+      "scheduled": 301,
+      "append_done": 302,
+      "backlog": 36,
+      "applied_done": 289
+    },
+    {
+      "append_p95_ms": 110.694,
+      "loadavg_1m": 7.86,
+      "admitted": 301,
+      "elapsed_s": 15.03,
+      "applied_p95_ms": 738.195,
+      "read_p95_ms": 65.686,
+      "cpu_pct": 7.23,
+      "rss_mb": 4118.96,
+      "shed": 0,
+      "scheduled": 300,
+      "append_done": 298,
+      "backlog": 33,
+      "applied_done": 303
+    },
+    {
+      "append_p95_ms": 120.439,
+      "loadavg_1m": 7.55,
+      "admitted": 297,
+      "elapsed_s": 20.03,
+      "applied_p95_ms": 722.442,
+      "read_p95_ms": 74.888,
+      "cpu_pct": 7.21,
+      "rss_mb": 4121.78,
+      "shed": 0,
+      "scheduled": 297,
+      "append_done": 301,
+      "backlog": 25,
+      "applied_done": 305
+    }
+  ],
+  "effective_options": {
+    "module": "mb.module/MbCons",
+    "state": "RUNNING",
+    "dynamic_options": "#rpl.rama.distributed.types.InputDynamicOptions{:module nil, :topology {:workforce-mb {\"topology.microbatch.ack.delay.base.millis\" 0, \"topology.microbatch.ack.delay.step.millis\" 0, \"topology.microbatch.empty.sleep.time.millis\" 1, \"topology.microbatch.poll.new.data.frequency.millis\" 1, \"topology.microbatch.force.delay.millis\" 0}}, :pstate nil, :depot {\"*events\" {\"depot.minimum.append.flush.millis\" 0, \"depot.microbatch.max.records\" 100}}}",
+    "microbatch_stats": {
+      "current_microbatch_id": 622,
+      "raw": "MicrobatchTopologyStats(currentMicrobatchId:622)"
+    }
+  },
+  "drain_ms": 433.43,
+  "pg_batch_size": null,
+  "scheduled": 1200,
+  "read_ms": {
+    "n": 3330,
+    "p50": 13.114,
+    "p95": 63.816,
+    "p99": 84.037,
+    "mean": 21.891,
+    "max": 108.275
+  },
+  "backlog_runaway": false,
+  "append_completed": 1200,
+  "tiers": {
+    "strict_interactive": false,
+    "interactive_dashboard": false,
+    "near_realtime_analytics": true,
+    "gates": {
+      "admit_ratio_ok": true,
+      "zero_errors": true,
+      "zero_missing": true,
+      "zero_torn": true,
+      "backlog_stable": true
+    }
+  },
+  "verified_tenants": 1,
+  "source_limited": false,
+  "extended_torn_reads": 0,
+  "tracker_poll_interval_ms": 25,
+  "n_readers": 4,
+  "steady_s_target": 20,
+  "n_writers": 4
+}

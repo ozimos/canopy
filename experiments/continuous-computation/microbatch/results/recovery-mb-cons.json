@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-23T22:31:40.798627+00:00",
+  "seed": {
+    "status": "seeded",
+    "kind": "mb-cons",
+    "tenant": "mbrec-mb-1798065067",
+    "version": 86
+  },
+  "after_worker_kill": {
+    "status": "ok",
+    "kind": "mb-cons",
+    "tenant": "mbrec-mb-1798065067",
+    "recover_poll_ms": 4286.21,
+    "pre_kill_version": 86,
+    "post_restart_version": 106,
+    "duplicate_replay": "verified",
+    "oracle_exact": "verified"
+  }
+}

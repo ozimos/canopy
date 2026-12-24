@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-23T13:08:13.738679+00:00",
+  "pg": {
+    "status": "ok",
+    "pg_tx_rollback": "verified",
+    "pg_async_outbox_restart_drain": "verified",
+    "pg_duplicate_replay": "verified"
+  },
+  "rama_seed": {
+    "status": "seeded",
+    "tenant": "rec-wkr-1798031216",
+    "expected_version": 76
+  },
+  "rama_after_worker_kill": {
+    "status": "ok",
+    "tenant": "rec-wkr-1798031216",
+    "recover_poll_ms": 11301.748515,
+    "pre_kill_version": 76,
+    "post_restart_version": 91,
+    "stream_survived": "verified",
+    "microbatch_survived": "verified",
+    "duplicate_replay": "verified"
+  }
+}

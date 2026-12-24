@@ -1,0 +1,161 @@
+{
+  "applied_rate_ops_s": 40.05,
+  "max_in_flight": 256,
+  "append_rate_ops_s": 40.05,
+  "pg_workers": null,
+  "write_errors": 0,
+  "pg_isolation_assertions": null,
+  "strict_raw_ms": null,
+  "traffic": "dist-16",
+  "admitted": 800,
+  "steady_s_actual": 19.98,
+  "admitted_rate_ops_s": 40.05,
+  "append_e2e_ms": {
+    "n": 800,
+    "p50": 39.789,
+    "p95": 121.628,
+    "p99": 146.4,
+    "mean": 50.785,
+    "max": 160.322
+  },
+  "warmup_s": 10,
+  "applied_vis_ms": {
+    "n": 800,
+    "p50": 579.973,
+    "p95": 814.987,
+    "p99": 842.903,
+    "mean": 581.828,
+    "max": 878.643
+  },
+  "applied_completed": 800,
+  "mode": "mb-cons-default",
+  "final_steady_backlog": 20,
+  "n_tenants": 16,
+  "missing_after_drain": 0,
+  "verification_mode": "oracle-exact",
+  "torn_reads": 0,
+  "append_ack_ms": {
+    "n": 800,
+    "p50": 39.691,
+    "p95": 121.529,
+    "p99": 146.314,
+    "mean": 50.675,
+    "max": 160.22
+  },
+  "read_errors": 0,
+  "offered_rate_ops_s": 40.0,
+  "duplicate_replay_noop": true,
+  "shed": 0,
+  "sched_jitter_ms": {
+    "n": 800,
+    "p50": 0.105,
+    "p95": 0.137,
+    "p99": 0.158,
+    "mean": 0.11,
+    "max": 2.001
+  },
+  "total_reads": 9988,
+  "buckets": [
+    {
+      "append_p95_ms": 117.307,
+      "loadavg_1m": 6.64,
+      "admitted": 201,
+      "elapsed_s": 5.01,
+      "applied_p95_ms": 819.77,
+      "read_p95_ms": 38.243,
+      "cpu_pct": 12.14,
+      "rss_mb": 3601.4,
+      "shed": 0,
+      "scheduled": 202,
+      "append_done": 199,
+      "backlog": 26,
+      "applied_done": 176
+    },
+    {
+      "append_p95_ms": 124.836,
+      "loadavg_1m": 7.31,
+      "admitted": 201,
+      "elapsed_s": 10.02,
+      "applied_p95_ms": 814.608,
+      "read_p95_ms": 38.365,
+      "cpu_pct": 11.12,
+      "rss_mb": 3662.84,
+      "shed": 0,
+      "scheduled": 200,
+      "append_done": 202,
+      "backlog": 24,
+      "applied_done": 202
+    },
+    {
+      "append_p95_ms": 116.238,
+      "loadavg_1m": 7.6,
+      "admitted": 200,
+      "elapsed_s": 15.03,
+      "applied_p95_ms": 818.525,
+      "read_p95_ms": 28.39,
+      "cpu_pct": 9.87,
+      "rss_mb": 3714.77,
+      "shed": 0,
+      "scheduled": 200,
+      "append_done": 197,
+      "backlog": 27,
+      "applied_done": 197
+    },
+    {
+      "append_p95_ms": 121.947,
+      "loadavg_1m": 7.96,
+      "admitted": 198,
+      "elapsed_s": 20.04,
+      "applied_p95_ms": 808.293,
+      "read_p95_ms": 24.717,
+      "cpu_pct": 9.91,
+      "rss_mb": 3728.89,
+      "shed": 0,
+      "scheduled": 198,
+      "append_done": 202,
+      "backlog": 20,
+      "applied_done": 205
+    }
+  ],
+  "effective_options": {
+    "module": "mb.module/MbCons",
+    "state": "RUNNING",
+    "dynamic_options": "#rpl.rama.distributed.types.InputDynamicOptions{:module nil, :topology nil, :pstate nil, :depot nil}",
+    "microbatch_stats": {
+      "current_microbatch_id": 13,
+      "raw": "MicrobatchTopologyStats(currentMicrobatchId:13)"
+    }
+  },
+  "drain_ms": 419.51,
+  "pg_batch_size": null,
+  "scheduled": 800,
+  "read_ms": {
+    "n": 9988,
+    "p50": 1.577,
+    "p95": 31.129,
+    "p99": 56.38,
+    "mean": 5.936,
+    "max": 86.675
+  },
+  "backlog_runaway": false,
+  "append_completed": 800,
+  "tiers": {
+    "strict_interactive": false,
+    "interactive_dashboard": false,
+    "near_realtime_analytics": true,
+    "gates": {
+      "admit_ratio_ok": true,
+      "zero_errors": true,
+      "zero_missing": true,
+      "zero_torn": true,
+      "backlog_stable": true
+    }
+  },
+  "verified_tenants": 4,
+  "source_limited": false,
+  "extended_torn_reads": 0,
+  "tracker_poll_interval_ms": 25,
+  "n_readers": 4,
+  "steady_s_target": 20,
+  "n_writers": 4
+}

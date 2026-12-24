@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "kind": "mb-cons",
+  "events": 86,
+  "duplicates": 10,
+  "version": 86,
+  "effective_options": {
+    "module": "mb.module/MbCons",
+    "state": "RUNNING",
+    "dynamic_options": "#rpl.rama.distributed.types.InputDynamicOptions{:module nil, :topology {:workforce-mb {\"topology.microbatch.ack.delay.base.millis\" 2, \"topology.microbatch.ack.delay.step.millis\" 2, \"topology.microbatch.empty.sleep.time.millis\" 5, \"topology.microbatch.poll.new.data.frequency.millis\" 2, \"topology.microbatch.force.delay.millis\" 0}}, :pstate nil, :depot {\"*events\" {\"depot.minimum.append.flush.millis\" 5, \"depot.microbatch.max.records\" 1000, \"depot.append.batch.max.size\" 200}}}",
+    "microbatch_stats": {
+      "current_microbatch_id": 62,
+      "raw": "MicrobatchTopologyStats(currentMicrobatchId:62)"
+    }
+  }
+}
