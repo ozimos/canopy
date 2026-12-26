@@ -165,7 +165,7 @@ function draw(){
   $('detail').textContent=root.name+' · '+root.id+' · '+root.children.length+' direct reports · '+root.roles.filter(r=>allows("open",r)).length+' visible openings'+(depth===root.level?' · Depth limit reached':'')
 }
 function route(){
-  const active=['mixed','chart','method'].includes(location.hash.slice(1))?location.hash.slice(1):'benchmarks'
+  const active=['mixed','projections','chart','method'].includes(location.hash.slice(1))?location.hash.slice(1):'benchmarks'
   for(const tab of document.querySelectorAll('nav a')){
     const id=tab.hash.slice(1)
     $(id).hidden=active!==id
@@ -286,4 +286,30 @@ get('mixed.json').then(index=>{
   const requested=new URLSearchParams(location.search).get('run')
   if(index.some(item=>item.file===requested)) $('mixedRun').value=requested
   return loadMixed()
+}).catch(fail)
+
+const projectionNames={manual:'Handwritten SQL',generated:'Generated SQL',rama:'Rama stream'}
+const projectionColors={manual:colors['pg-view'],generated:colors['pg-live'],rama:colors['rama-view']}
+function showProjection(runs){
+  const run=runs[$('projectionRun').selectedIndex]
+  const scenario=$('scenario').value, rank=$('projectionRank').value
+  const rows=run.rows.filter(r=>r.scenario===scenario)
+  const max=Math.max(...rows.map(r=>r['ack'+rank]))
+  const dims=scenario==='base'?'':' :band'
+  const rate={benefits:10,revised:15}[scenario]
+  const measure=rate?' [:benefits '+rate+']':''
+  $('definition').textContent=`{:dimensions [:team :track :grade${dims}]
+ :measures [:n :vacancies :payroll :budget${measure}]}`
+  $('projectionBars').innerHTML=rows.map(r=>{
+    const value=r['ack'+rank]
+    return `<div class="sample" style="--color:${projectionColors[r.engine]}">${projectionNames[r.engine]}<div class="track"><i style="width:${100*value/max}%"></i></div><strong>${fmt(value)} ms</strong></div>`
+  }).join('')
+  $('projectionRows').innerHTML=rows.map(r=>`<tr><td>${projectionNames[r.engine]}</td><td>${fmt(r['ack'+rank])}</td><td>${fmt(r['read'+rank])}</td><td>${fmt(r.build)}</td><td>${r.sqlRows==null?'—':r.sqlRows.toFixed(3)}</td></tr>`).join('')
+  $('projectionDownload').href='runs/'+run.file
+}
+get('projections.json').then(runs=>{
+  if(!runs.length)return
+  for(const run of runs)$('projectionRun').add(new Option(new Date(run.date).toLocaleString(),run.file))
+  for(const id of ['projectionRun','scenario','projectionRank'])$(id).onchange=()=>showProjection(runs)
+  showProjection(runs)
 }).catch(fail)

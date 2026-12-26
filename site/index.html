@@ -7,7 +7,7 @@
 <body>
 <header><div class="wrap">
 <a class="logo" href="#benchmarks"><svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor"><path d="M15 2v14H1A14 14 0 0115 2M17 2a14 14 0 0114 14H17M12 18h8v12h-8z"/></svg>Canopy</a>
-<nav><a href="#benchmarks">Benchmarks</a><a href="#mixed">Mixed workloads</a><a href="#chart">Org chart</a><a href="#method">Architecture &amp; Methodology</a></nav>
+<nav><a href="#benchmarks">Benchmarks</a><a href="#mixed">Mixed workloads</a><a href="#projections">Projections</a><a href="#chart">Org chart</a><a href="#method">Architecture &amp; Methodology</a></nav>
 <a class="github" href="https://github.com/ozimos/canopy">GitHub ↗</a>
 </div></header>
 <main class="wrap">
@@ -28,6 +28,29 @@
 <div class="line actions"><span id="source"></span><a id="download" download>Download JSON ↓</a></div>
 <p>Shared runner load can affect timings. Compare readers within one run. With only 40 or 50 reads, p99 is the slowest sample.</p>
 <a href="https://github.com/ozimos/canopy/actions/workflows/benchmark.yml">Run on GitHub Actions ↗</a> · Maintainers can start a run. Fork the repository to run your own.
+</section>
+<section id="projections" hidden>
+<div class="eyebrow">Projection experiment / 8,000 employees + 2,000 openings</div>
+<div class="line"><h1>Changing a financial projection</h1>
+<select id="projectionRun" aria-label="Projection run"></select></div>
+<p>What does it cost to change a grouping key, add a measure or revise a calculation? Compare handwritten SQL, SQL generated from Clojure data and a Rama stream.</p>
+<div class="panel">
+<div class="line"><label>Definition <select id="scenario">
+<option value="base">1 · Base totals</option><option value="band">2 · Add pay band</option>
+<option value="benefits">3 · Add benefits at 10%</option><option value="revised">4 · Revise rate to 15%</option>
+</select></label><label>Percentile <select id="projectionRank"><option>50</option><option>95</option></select></label></div>
+<pre id="definition"></pre>
+<div class="line"><h2>Write acknowledgement</h2><small>Lower is faster · milliseconds</small></div>
+<div id="projectionBars" aria-live="polite"></div>
+<div class="scroll"><table><thead><tr><th>Implementation</th><th>Write ms</th><th>Read ms</th><th>Initial build ms¹</th><th>SQL rows/edit²</th></tr></thead>
+<tbody id="projectionRows"></tbody></table></div>
+<p>¹ Median of three builds. SQL starts from indexed facts. Rama loads a new organization, including transfer and stream processing.</p>
+<p>² Mean affected rows including staging and cleanup. Rama uses a different storage model. The dash indicates an unavailable comparison.</p>
+</div>
+<div class="line actions"><a id="projectionDownload" download>Raw JSON ↓</a><a href="https://github.com/ozimos/canopy/blob/demo/PROJECTIONS.md">Design and findings ↗</a></div>
+<h2>What was held constant?</h2>
+<p>Each trial replays the same seeded edits with one writer. Each edit changes one source record and waits for the projection. A read of 21 manager groups immediately follows. Each path has 120 timed edits and reads per definition across three rotations. Verification compares every response with a fresh calculation, including eight warmups per trial.</p>
+<p>These timings exclude chart assembly, access filtering and rendering. The benchmark uses synthetic facts. Pay bands stay internal and must never bypass salary permissions.</p>
 </section>
 <section id="mixed" hidden>
 <div class="eyebrow">Phase 3 / Four readers and one writer</div>

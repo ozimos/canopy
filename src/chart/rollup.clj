@@ -1,13 +1,16 @@
 (ns chart.rollup
   (:require [chart.access :as access]))
 
-;; Each fact is [root-to-owner path, dimension tuple, four additive measures].
+;; Each fact is [root-to-owner path, dimension tuple, additive measures].
 ;; Keep only ancestors that can appear at the five supported display depths.
 (def zero [0 0 0 0])
 
 (defn accumulate [groups key delta]
-  (let [v (mapv + (get groups key zero) delta)]
-    (if (= zero v) (dissoc groups key) (assoc groups key v))))
+  (let [old (get groups key)
+        _ (when (and old (not= (count old) (count delta)))
+            (throw (ex-info "Rebuild required for new measure width" {})))
+        v (if old (mapv + old delta) delta)]
+    (if (every? zero? v) (dissoc groups key) (assoc groups key v))))
 
 (defn fold [totals facts limit sign]
   (reduce (fn [m [path dim values]]
